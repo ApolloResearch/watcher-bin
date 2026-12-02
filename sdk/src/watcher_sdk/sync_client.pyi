@@ -83,7 +83,7 @@ from watcher_sdk._generated.models.user_profile import UserProfile
 from watcher_sdk._generated.models.user_summary import UserSummary
 from watcher_sdk._generated.models.version_response import VersionResponse
 from watcher_sdk.auth_support import AuthExchangeResult, AuthLogoutResult
-from watcher_sdk.capture import CaptureSource, ConversationIdentity
+from watcher_sdk.capture import CaptureSource, ConversationIdentity, NativeConversationContext
 from watcher_sdk.client import (
     AsyncWatcherClient,
     ChatMessage,
@@ -255,6 +255,7 @@ class WatcherClient:
         conversation: ConversationIdentity | None = None,
         parent_conversation: ConversationIdentity | None = None,
         spawning_tool_use_id: str | None = None,
+        native_context: NativeConversationContext | None = None,
         source: CaptureSource | None = None,
         response_index: int | None = None,
         external_ids: Mapping[str, str | None] | None = None,

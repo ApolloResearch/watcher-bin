@@ -52,7 +52,7 @@ import logging
 import os
 from collections import deque
 from collections.abc import AsyncGenerator, Awaitable, Callable
-from contextlib import aclosing, asynccontextmanager
+from contextlib import aclosing, asynccontextmanager, suppress
 from typing import Any, TypeVar, cast
 from urllib.parse import urlsplit
 from uuid import uuid4
@@ -61,7 +61,7 @@ from fastapi import HTTPException
 from litellm.integrations.custom_logger import CustomLogger
 from litellm.proxy._types import UserAPIKeyAuth
 from openai._streaming import SSEDecoder
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
 from watcher_litellm.copilot import current_request
 from watcher_litellm.delivery import StreamDelivery, compose_nonstream
@@ -95,7 +95,7 @@ from watcher_litellm.streams import (
 from watcher_litellm.system_notice import system_notice_fields
 from watcher_sdk import AsyncWatcherClient, WatcherAPIError, WatcherError
 from watcher_sdk._generated.models import HookCallError, PreToolUseHookResponse
-from watcher_sdk.capture import CaptureSource, ConversationIdentity, validate_conversation_id
+from watcher_sdk.capture import CaptureSource, ConversationIdentity, NativeConversationContext, validate_conversation_id
 from watcher_sdk.gateway_identity import IDENTITY_HEADER_NAMES, GatewayConversation, resolve_gateway_conversation
 
 logger = logging.getLogger(__name__)
@@ -194,16 +194,23 @@ def client_body(api: API, body: dict[str, Any]) -> dict[str, Any]:
     return {key: value for key, value in body.items() if key not in added}
 
 
-def resolve_scoped_gateway_conversation(api: API, data: dict[str, Any], user: UserAPIKeyAuth) -> GatewayConversation:
+class GatewayCaptureIdentity(GatewayConversation):
+    """Selected conversation/parent plus native receipt context; neither grants access."""
+
+    native_context: NativeConversationContext | None = None
+
+
+def resolve_scoped_gateway_conversation(api: API, data: dict[str, Any], user: UserAPIKeyAuth) -> GatewayCaptureIdentity:
     """Select conversation and parent with identical custom and account scoping.
 
     Native Copilot's task map already supplies account-scoped identities.
-    Captures carry parent evidence without another HTTP request or waiting
-    for relationship recording.
+    Other native captures include receipt context when their account ID fits
+    its wire format. Custom overrides omit it because native child IDs cannot
+    reproduce independently chosen custom IDs.
     """
     native = current_request.get()
     if native is not None:
-        return GatewayConversation(
+        return GatewayCaptureIdentity(
             conversation=ConversationIdentity(namespace="other", id=native.conversation.external_id),
             parent_conversation=ConversationIdentity(namespace="other", id=native.conversation.parent_external_id)
             if native.conversation.parent_external_id is not None
@@ -216,12 +223,20 @@ def resolve_scoped_gateway_conversation(api: API, data: dict[str, Any], user: Us
         {name: value for name, value in headers.items() if name.lower() in IDENTITY_HEADER_NAMES},
         next((value for name, value in headers.items() if name.lower() == "user-agent"), None),
     )
+    is_proxy = os.environ.get("WATCHER_AUTH_MODE") == "proxy"
+    context = None
+    if selected.conversation.namespace != "other":
+        # The native identity is already valid. Only the proxy account ID can exceed the receipt format's limits.
+        with suppress(ValidationError):
+            context = NativeConversationContext(
+                conversation=selected.conversation, litellm_account_id=user.user_id if is_proxy else None
+            )
 
     def scoped(identity: ConversationIdentity) -> ConversationIdentity:
         if identity.namespace == "other":
             suffix = validate_conversation_id(identity.id.removeprefix("litellm:"), max_length=1024)
             identity = ConversationIdentity(namespace="other", id="litellm:" + suffix)
-        if os.environ.get("WATCHER_AUTH_MODE") == "proxy":
+        if is_proxy:
             session_id = identity.id if identity.namespace == "other" else f"{identity.namespace}:{identity.id}"
             identity = ConversationIdentity(namespace="other", id=account_session(user, session_id))
         return identity
@@ -231,7 +246,9 @@ def resolve_scoped_gateway_conversation(api: API, data: dict[str, Any], user: Us
         selected.parent_conversation = scoped(selected.parent_conversation)
         if selected.parent_conversation == selected.conversation:
             raise ValueError("conversation_cannot_parent_itself")
-    return selected
+    return GatewayCaptureIdentity(
+        conversation=selected.conversation, parent_conversation=selected.parent_conversation, native_context=context
+    )
 
 
 def _unsupported_request(api: API, body: dict[str, Any]) -> str | None:
@@ -642,6 +659,7 @@ class WatcherCallback(CustomLogger):
             user_agent=headers.get("user-agent"),
             conversation=selected.conversation,
             parent_conversation=selected.parent_conversation,
+            native_context=selected.native_context,
             spawning_tool_use_id=await native.conversation.spawning_tool_use_id() if native is not None else None,
             source=CaptureSource(type="gateway", name="litellm"),
             # The null key selects Copilot's tool rules without adding a matching alias.

@@ -256,12 +256,13 @@ In API-key mode, custom IDs receive a `litellm:` prefix unless already present.
 The value after that prefix must be nonempty. With an override, no native IDs are retained as
 matching aliases. Identity and authentication headers are not forwarded to Watcher.
 
-Claude Code, Codex and OpenCode supply native parent identities. Custom
-integrations can pair `x-watcher-session-id` with `x-watcher-parent-session-id`;
-without the latter, no new parent link is created and existing links are
-preserved. See the
-[parent identity contract](../../../customer-docs/docs/api/hooks.md#raw-provider-request-and-response)
-for validation, account scoping and linking behavior.
+Claude Code, Codex and OpenCode supply native parent identities. When a tool
+result names the child by its native ID, Watcher can link it to the spawning
+call. With custom IDs, send `x-watcher-parent-session-id` alongside
+`x-watcher-session-id` to link a child to its parent. Omitting the parent
+header preserves existing links. Automatic spawning-call links require native
+IDs. See the [raw hook API](https://watcher-docs.apolloresearch.ai/api/hooks/#raw-provider-request-and-response)
+for supported spawning results, identity validation and account scoping.
 
 The Analyzer reports LiteLLM from the capture source, independently of the
 conversation ID. It retains every observed integration, including duplicate
@@ -328,9 +329,12 @@ they travel in HTTP headers. The callback sends the trusted identity with
 the `member` role and scopes
 conversation IDs to the authenticated account. Rotating its key preserves
 its sessions; two accounts supplying the same conversation ID remain distinct.
-Native root and child identities are resolved by the same rules as API-key
-mode, then scoped to the account. Only this scoped identity is sent to Watcher,
-so these sessions do not merge with a local client's native session IDs.
+Watcher matches each root or child session by its account-scoped ID, so it
+stays separate from the local client's session. For Claude Code, Codex and
+OpenCode, the callback also sends the native conversation ID and LiteLLM
+`user_id` in `native_context` to identify the child named in a spawning result.
+It omits this context for custom conversation IDs and for account IDs that
+exceed 1,024 characters or contain control characters.
 
 The stored external ID is `litellm:` followed by an account-scoped UUID,
 rather than the readable aliases in the API-key example above. To derive a

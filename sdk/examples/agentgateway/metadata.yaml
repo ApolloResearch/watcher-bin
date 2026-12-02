@@ -1,0 +1,133 @@
+# yaml-language-server: $schema=../metadata.schema.json
+schema_version: 2
+slug: agentgateway
+name: agentgateway
+summary: Monitor ordinary gateway clients through an agentgateway external processor
+  and the public Watcher SDK.
+category: gateway
+upstream_url: https://github.com/agentgateway/agentgateway
+support_status: experimental
+updated_at: '2026-11-19'
+capabilities:
+  observe:
+    implemented: true
+    scope: Submit complete visible textual Chat exchanges, in the client's OpenAI
+      format whatever the provider, and grade returned client tool proposals according
+      to server policy.
+    example: gateway/config.yaml
+  enforce:
+    implemented: true
+    scope: Hold the gateway response, or a streamed response from its first tool call,
+      until Watcher decides; refused proposals are removed and explained in an ordinary
+      completion with Watcher-attributed notices. Every request carries a fixed Watcher
+      system notice.
+    example: gateway/config.yaml
+    boundary: gateway-response-delivery
+    context: complete exchange snapshot
+    recording: optional
+    failure_behavior: follows-server-policy
+    failure_details: Processor, transport and malformed-response errors withhold delivery;
+      server grading-error decisions follow administrator policy. agentgateway's failClosed
+      policy ends the exchange with an error if the processor is unreachable or stops.
+      Hook success acknowledges submission, not durable storage.
+manifests:
+- pyproject.toml
+verification:
+- checked_at: '2026-12-01'
+  watcher_sdk:
+    version: 0.1.0
+  watcher_server: null
+  watcher_test_target: fixture-http
+  upstream_versions:
+    agentgateway: 1.7.0
+  runtimes:
+    python: 3.12.16
+  platform: Linux-7.0.0-1018-aws-x86_64-with-glibc2.39
+  results:
+    observe:
+      result: passed
+      coverage: native-fixture
+      checks:
+      - native
+    enforce:
+      result: passed
+      coverage: native-fixture
+      checks:
+      - native
+    export: null
+limitations:
+- id: tool-boundary
+  mode: enforce
+  cause: integration-scope
+  description: The gateway can withhold client tool proposals. It cannot stop tools
+    already executed by the provider or unrelated actions outside this gateway.
+- id: approval
+  mode: enforce
+  cause: integration-scope
+  description: Denials and escalations remove the proposal's calls and explain them
+    in the response text. This example has no human approval interface, resume mechanism
+    or same-request alternative; the client's next turn carries the notice.
+- id: whole-response-withheld
+  mode: enforce
+  cause: integration-scope
+  kind: constraint
+  description: When any tool call in a response is refused, every tool call in that
+    response is withheld and named in the notice.
+- id: exchange-identity
+  mode: both
+  cause: integration-scope
+  description: Ordinary generic Chat clients get a separate Watcher session per exchange,
+    containing their supplied full-history snapshot. Supported Chat-compatible harness
+    traffic may group by a backend-recognized native session ID.
+- id: format
+  mode: both
+  cause: integration-scope
+  description: The route accepts Chat Completions, buffered or streamed, with client
+    function tools; other LLM API paths (Messages, Responses, embeddings, model listing)
+    are rejected with HTTP 404. A streamed response holds every event from the first
+    tool call until the provider finishes; a technical failure ends the stream with
+    an SSE error event rather than an HTTP status.
+- id: aborted-streams
+  mode: both
+  cause: upstream
+  kind: constraint
+  description: agentgateway v1.7.0's SSE parser stops streams with CR-only line endings,
+    streams that end inside an event, and JSON replies to streaming requests before
+    the processor sees their end. The client gets HTTP 200 with the text released
+    so far and no tool call, and the exchange is not submitted to Watcher.
+- id: processor-access
+  mode: both
+  cause: integration-scope
+  kind: constraint
+  description: The gRPC link from agentgateway to the processor is unauthenticated;
+    keep the processor on loopback, a Unix socket or a private network that only agentgateway
+    can reach.
+- id: storage
+  mode: both
+  cause: watcher
+  description: Hook success does not prove durable storage. Verify transcripts and
+    decisions through public readback; no durable delivery queue is provided.
+- id: live-api-manual
+  mode: both
+  cause: unverified
+  kind: verification-gap
+  description: The tests that send traffic through a real Watcher API need WATCHER_LIVE_BASE_URL,
+    and the one that replaces managed settings also needs WATCHER_LIVE_ALLOW_SETTINGS_CHANGES=1.
+    They are not part of the recorded native run; they were run by hand against a
+    disposable local Watcher API and PostgreSQL, with simulated providers.
+- id: deployment
+  mode: both
+  cause: unverified
+  kind: verification-gap
+  description: Kubernetes deployment, live Vertex AI and Azure OpenAI providers, a
+    deployed Watcher service and model quality are not established by these tests.
+verification_plan:
+  watcher_test_target: fixture-http
+  observe:
+    coverage: native-fixture
+    checks:
+    - native
+  enforce:
+    coverage: native-fixture
+    checks:
+    - native

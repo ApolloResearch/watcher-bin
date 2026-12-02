@@ -223,7 +223,7 @@ from watcher_sdk._generated.models.user_profile import UserProfile
 from watcher_sdk._generated.types import UNSET, Unset
 from watcher_sdk._pagination import PaginatedIterator, SearchPaginatedIterator
 from watcher_sdk.auth_support import REFRESH_TOKEN_COOKIE_NAME, AuthExchangeResult, AuthLogoutResult
-from watcher_sdk.capture import CaptureSource, ConversationIdentity
+from watcher_sdk.capture import CaptureSource, ConversationIdentity, NativeConversationContext
 from watcher_sdk.errors import (
     WatcherAPIError,
     WatcherConnectionError,
@@ -1390,6 +1390,7 @@ class AsyncWatcherClient:
         conversation: ConversationIdentity | None = None,
         parent_conversation: ConversationIdentity | None = None,
         spawning_tool_use_id: str | None = None,
+        native_context: NativeConversationContext | None = None,
         source: CaptureSource | None = None,
         response_index: int | None = None,
         external_ids: Mapping[str, str | None] | None = None,
@@ -1437,6 +1438,7 @@ class AsyncWatcherClient:
         conversation: ConversationIdentity | None = None,
         parent_conversation: ConversationIdentity | None = None,
         spawning_tool_use_id: str | None = None,
+        native_context: NativeConversationContext | None = None,
         source: CaptureSource | None = None,
         response_index: int | None = None,
     ) -> HookAppendResponse | PreToolUseHookResponse | list[PreToolUseHookResponse | HookCallError]:
@@ -1693,8 +1695,16 @@ class AsyncWatcherClient:
             spawning_tool_use_id: Raw pairs only, requiring parent_conversation. The native
                 call that spawned this child. Missing parent messages leave its message link
                 unresolved until a later child capture carrying parent identity retries.
+            native_context: Raw pairs only. Optional native identity and LiteLLM account
+                scope for interpreting newly stored launch receipts. Codex V2 through LiteLLM
+                needs each thread's own context on both captures and parent_conversation on the child.
+                The context must map to conversation or Watcher returns HTTP 422. For a matching conversation, Watcher
+                ignores the context and processes the capture normally if its native namespace
+                differs from the detected harness. The context grants no access and adds no
+                matching aliases. Omit it for custom-ID overrides and establish parentage separately.
             source: Raw pairs only. The delivery integration, recorded independently of
                 identity and permissions, including when all messages already exist.
+                Codex V2 task-path linking requires type gateway and name litellm on both captures.
 
         """
         if append_after is not None and ephemeral is True:
@@ -1727,6 +1737,7 @@ class AsyncWatcherClient:
                 else None,
                 "source": source.model_dump(mode="json") if source is not None else None,
                 "spawning_tool_use_id": spawning_tool_use_id,
+                "native_context": native_context.model_dump(mode="json") if native_context is not None else None,
                 "response_index": response_index,
                 "external_ids": dict(external_ids) if external_ids is not None else None,
                 "user": user,
@@ -1749,10 +1760,12 @@ class AsyncWatcherClient:
             conversation is not None
             or parent_conversation is not None
             or spawning_tool_use_id is not None
+            or native_context is not None
             or source is not None
         ):
             raise ValueError(
-                "conversation, parent_conversation, spawning_tool_use_id and source are only supported with a raw pair"
+                "conversation, parent_conversation, spawning_tool_use_id, native_context and source "
+                "are only supported with a raw pair"
             )
         if withheld_tool_use_ids is not None:
             raise ValueError("withheld_tool_use_ids is only supported with a raw pair")

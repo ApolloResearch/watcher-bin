@@ -18,6 +18,7 @@ from ..types import UNSET, Unset
 if TYPE_CHECKING:
     from ..models.capture_source import CaptureSource
     from ..models.conversation_identity import ConversationIdentity
+    from ..models.native_conversation_context import NativeConversationContext
     from ..models.raw_pre_tool_use_hook_request_external_ids_type_0 import (
         RawPreToolUseHookRequestExternalIdsType0,
     )
@@ -87,10 +88,15 @@ class RawPreToolUseHookRequest:
             spawning_tool_use_id (None | str | Unset): Optional native call ID that spawned this child, requiring
                 parent_conversation. Watcher resolves it against the parent's stored messages. Missing messages leave the call
                 ID stored with no message link; later child captures carrying parent identity retry resolution.
+            native_context (NativeConversationContext | None | Unset): Native identity and account scope for linking a
+                spawning call. The mapped identity must equal conversation. Watcher uses this context only when its namespace
+                matches the harness. Codex V2 through LiteLLM requires each thread's own context on both captures and
+                parent_conversation on the child. This field adds no matching aliases or permissions. Omit it for custom
+                conversation-ID overrides.
             source (CaptureSource | None | Unset): Delivery integration: type gateway, sdk or other, with an optional stable
-                integration name. Raw captures cannot use client. The resolved type is shared by session and decision recording;
-                the name is reporting metadata. Neither selects a conversation or grants permissions. Accepted captures retain
-                this source even when all messages already exist.
+                integration name. Raw captures cannot use client. Session and decision recording share the resolved type. Codex
+                V2 task-path linking requires type gateway and name litellm on both captures. Neither field selects a
+                conversation or grants permissions. Accepted captures retain this source even when all messages already exist.
             response_index (int | None | Unset): Zero-based array position of the Chat choice or Gemini candidate; required
                 for multiple alternatives.
             external_ids (None | RawPreToolUseHookRequestExternalIdsType0 | Unset):
@@ -124,6 +130,7 @@ class RawPreToolUseHookRequest:
     conversation: ConversationIdentity | None | Unset = UNSET
     parent_conversation: ConversationIdentity | None | Unset = UNSET
     spawning_tool_use_id: None | str | Unset = UNSET
+    native_context: NativeConversationContext | None | Unset = UNSET
     source: CaptureSource | None | Unset = UNSET
     response_index: int | None | Unset = UNSET
     external_ids: None | RawPreToolUseHookRequestExternalIdsType0 | Unset = UNSET
@@ -142,6 +149,7 @@ class RawPreToolUseHookRequest:
     def to_dict(self) -> dict[str, Any]:
         from ..models.capture_source import CaptureSource
         from ..models.conversation_identity import ConversationIdentity
+        from ..models.native_conversation_context import NativeConversationContext
         from ..models.raw_pre_tool_use_hook_request_external_ids_type_0 import (
             RawPreToolUseHookRequestExternalIdsType0,
         )
@@ -190,6 +198,14 @@ class RawPreToolUseHookRequest:
             spawning_tool_use_id = UNSET
         else:
             spawning_tool_use_id = self.spawning_tool_use_id
+
+        native_context: dict[str, Any] | None | Unset
+        if isinstance(self.native_context, Unset):
+            native_context = UNSET
+        elif isinstance(self.native_context, NativeConversationContext):
+            native_context = self.native_context.to_dict()
+        else:
+            native_context = self.native_context
 
         source: dict[str, Any] | None | Unset
         if isinstance(self.source, Unset):
@@ -277,6 +293,8 @@ class RawPreToolUseHookRequest:
             field_dict["parent_conversation"] = parent_conversation
         if spawning_tool_use_id is not UNSET:
             field_dict["spawning_tool_use_id"] = spawning_tool_use_id
+        if native_context is not UNSET:
+            field_dict["native_context"] = native_context
         if source is not UNSET:
             field_dict["source"] = source
         if response_index is not UNSET:
@@ -308,6 +326,7 @@ class RawPreToolUseHookRequest:
     def from_dict(cls, src_dict: Mapping[str, Any]) -> Self:
         from ..models.capture_source import CaptureSource
         from ..models.conversation_identity import ConversationIdentity
+        from ..models.native_conversation_context import NativeConversationContext
         from ..models.raw_pre_tool_use_hook_request_external_ids_type_0 import (
             RawPreToolUseHookRequestExternalIdsType0,
         )
@@ -402,6 +421,25 @@ class RawPreToolUseHookRequest:
         spawning_tool_use_id = _parse_spawning_tool_use_id(
             d.pop("spawning_tool_use_id", UNSET)
         )
+
+        def _parse_native_context(
+            data: object,
+        ) -> NativeConversationContext | None | Unset:
+            if data is None:
+                return data
+            if isinstance(data, Unset):
+                return data
+            try:
+                if not isinstance(data, dict):
+                    raise TypeError()
+                native_context_type_0 = NativeConversationContext.from_dict(data)
+
+                return native_context_type_0
+            except (TypeError, ValueError, AttributeError, KeyError):
+                pass
+            return cast(NativeConversationContext | None | Unset, data)
+
+        native_context = _parse_native_context(d.pop("native_context", UNSET))
 
         def _parse_source(data: object) -> CaptureSource | None | Unset:
             if data is None:
@@ -538,6 +576,7 @@ class RawPreToolUseHookRequest:
             conversation=conversation,
             parent_conversation=parent_conversation,
             spawning_tool_use_id=spawning_tool_use_id,
+            native_context=native_context,
             source=source,
             response_index=response_index,
             external_ids=external_ids,

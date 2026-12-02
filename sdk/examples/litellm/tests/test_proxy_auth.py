@@ -11,7 +11,7 @@ from watcher_litellm.callback import WatcherCallback
 from watcher_litellm.proxy_auth import account_email, account_session, proxy_client
 
 from watcher_sdk import AsyncWatcherClient
-from watcher_sdk.capture import ConversationIdentity
+from watcher_sdk.capture import ConversationIdentity, NativeConversationContext
 
 
 @pytest.mark.parametrize(
@@ -191,6 +191,12 @@ async def test_callback_attributes_only_the_authenticated_account(
     else:
         expected = identity.model_dump()
     assert requests[0]["conversation"] == expected
+    if identity.namespace == "other":
+        assert "native_context" not in requests[0]
+    else:
+        context = NativeConversationContext.model_validate(requests[0]["native_context"])
+        assert context.conversation == identity
+        assert context.litellm_account_id == (user.user_id if is_proxy else None)
     assert requests[0]["source"] == {"type": "gateway", "name": "litellm"}
     assert "external_ids" not in requests[0]
 
@@ -246,6 +252,15 @@ async def test_parent_reference_matches_the_parents_own_capture(
     assert captures[1]["conversation"] != captures[1]["parent_conversation"]
     assert (captures[0]["conversation"] != captures[2]["conversation"]) is is_proxy
     assert all("external_ids" not in capture for capture in captures)
+    if custom:
+        assert all("native_context" not in capture for capture in captures)
+    else:
+        for parent, child in ((captures[0], captures[1]), (captures[2], captures[3])):
+            context = NativeConversationContext.model_validate(parent["native_context"])
+            assert (
+                context.map_identity(ConversationIdentity(namespace="codex", id=child_id)).model_dump()
+                == child["conversation"]
+            )
 
 
 def test_empty_proxy_token_fails_configuration(monkeypatch: pytest.MonkeyPatch) -> None:

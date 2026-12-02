@@ -605,7 +605,7 @@
           "ingest"
         ],
         "summary": "Write Agent Relationship",
-        "description": "Create a child's original parent link or fill missing spawning-call details.\n\nBoth sessions must already exist in the organization and be writable under\ningestion rules. Ingest-only keys may link only unowned sessions; callers\nwith sessions:write:any may link sessions with different owners. These checks\napply to creation, retries and updates.\nLinking never changes ownership or grants transcript access.\nMissing or unauthorized sessions and missing explicit message hashes return\n404. Without a message hash, the server searches this parent\nfor the native spawning-call ID; an absent call leaves the hash null in the\nsuccessful response. Retry after ordinary ingestion to complete the link.\nDuplicate representations select the first inserted match. Invalid ancestry or\nconflicting established details return 409. Null details leave stored values\nunchanged; exact retries succeed even after transcript content is scrubbed.",
+        "description": "Create a child's original parent link or fill missing spawning-call details.\n\nBoth sessions must already exist in the organization and be writable under\ningestion rules. Ingest-only keys may link only unowned sessions; callers\nwith sessions:write:any may link sessions with different owners. These checks\napply to creation, retries and updates.\nLinking never changes ownership or grants transcript access.\nAfter the relationship commits, saved native launch receipts may complete\nmissing spawning details. A failed completion preserves the parent link.\nMissing or unauthorized sessions and missing explicit message hashes return\n404. Without a message hash, the server searches this parent\nfor the native spawning-call ID; an absent call leaves the hash null in the\nsuccessful response. Retry after ordinary ingestion to complete the link.\nDuplicate representations select the first inserted match. Invalid ancestry or\nconflicting established details return 409. Null details leave stored values\nunchanged; exact retries succeed even after transcript content is scrubbed.",
         "operationId": "write_agent_relationship_v1_sessions__child_session_id__agent_relationship_put",
         "parameters": [
           {
@@ -13210,6 +13210,33 @@
         "title": "MonitorsResponse",
         "description": "Response for GET /v1/monitors.\n\nAlso the monitoring capability signal: a server without server-managed\nmonitors 404s this path, telling a client to stay on grader-UUID grading."
       },
+      "NativeConversationContext": {
+        "properties": {
+          "conversation": {
+            "$ref": "#/components/schemas/ConversationIdentity"
+          },
+          "litellm_account_id": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 1024,
+                "minLength": 1
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Litellm Account Id"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "conversation"
+        ],
+        "title": "NativeConversationContext",
+        "description": "Interpret native spawning receipts within one explicitly selected conversation.\n\n``conversation`` is the native identity before gateway account scoping.\n``litellm_account_id`` is present only for LiteLLM's authenticated proxy mode.\nCallers must verify ``selected_conversation`` equals the authoritative capture\nidentity. This context is neither a matching alias nor an authorization grant;\ncustom-ID overrides omit it."
+      },
       "OrgManagedSettingsDoc": {
         "properties": {
           "path": {
@@ -13974,6 +14001,17 @@
             "title": "Spawning Tool Use Id",
             "description": "Optional native call ID that spawned this child, requiring parent_conversation. Watcher resolves it against the parent's stored messages. Missing messages leave the call ID stored with no message link; later child captures carrying parent identity retry resolution."
           },
+          "native_context": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/NativeConversationContext"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Native identity and account scope for linking a spawning call. The mapped identity must equal conversation. Watcher uses this context only when its namespace matches the harness. Codex V2 through LiteLLM requires each thread's own context on both captures and parent_conversation on the child. This field adds no matching aliases or permissions. Omit it for custom conversation-ID overrides."
+          },
           "source": {
             "anyOf": [
               {
@@ -13983,7 +14021,7 @@
                 "type": "null"
               }
             ],
-            "description": "Delivery integration: type gateway, sdk or other, with an optional stable integration name. Raw captures cannot use client. The resolved type is shared by session and decision recording; the name is reporting metadata. Neither selects a conversation or grants permissions. Accepted captures retain this source even when all messages already exist."
+            "description": "Delivery integration: type gateway, sdk or other, with an optional stable integration name. Raw captures cannot use client. Session and decision recording share the resolved type. Codex V2 task-path linking requires type gateway and name litellm on both captures. Neither field selects a conversation or grants permissions. Accepted captures retain this source even when all messages already exist."
           },
           "response_index": {
             "anyOf": [

@@ -102,6 +102,7 @@ and the steps needed to verify your destination.
 | Integration | Observe | Block tools | Last tested |
 | --- | --- | --- | --- |
 | [Agent Router](agent-router/README.md) | End-to-end testing | End-to-end testing | 2026-10-06 |
+| [agentgateway](agentgateway/README.md) | Static tests | Static tests | 2026-12-01 |
 | [Bifrost](bifrost/README.md) | End-to-end testing | End-to-end testing | 2026-09-26 |
 | [Cloudflare AI Gateway](cloudflare-ai/README.md) | Static tests | Not available | 2026-09-26 |
 | [Helicone](helicone/README.md) | End-to-end testing | Not available | 2026-09-26 |

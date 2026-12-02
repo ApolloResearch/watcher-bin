@@ -316,6 +316,7 @@ async def test_native_child_capture_carries_parent_and_spawning_call(
     assert response.status_code == 200
     (capture,) = captures
     assert capture["spawning_tool_use_id"] == "spawn"
+    assert "native_context" not in capture
     assert capture["parent_conversation"] == {"namespace": "other", "id": parent.external_id}
     assert capture["conversation"] != capture["parent_conversation"]
 

@@ -358,6 +358,7 @@ from .monitor_info_role import MonitorInfoRole
 from .monitoring_input import MonitoringInput
 from .monitoring_request import MonitoringRequest
 from .monitors_response import MonitorsResponse
+from .native_conversation_context import NativeConversationContext
 from .org_managed_settings_doc import OrgManagedSettingsDoc
 from .org_managed_settings_resolved import OrgManagedSettingsResolved
 from .org_managed_settings_update import OrgManagedSettingsUpdate
@@ -831,6 +832,7 @@ __all__ = (
     "MonitoringInput",
     "MonitoringRequest",
     "MonitorsResponse",
+    "NativeConversationContext",
     "OrgManagedSettingsDoc",
     "OrgManagedSettingsResolved",
     "OrgManagedSettingsUpdate",

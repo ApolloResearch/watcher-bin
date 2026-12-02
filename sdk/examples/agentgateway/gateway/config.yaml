@@ -1,0 +1,61 @@
+# yaml-language-server: $schema=https://agentgateway.dev/schema/config
+#
+# Standalone agentgateway (v1.7.0) configuration with the Watcher external
+# processor attached to the LLM routes. Run it with:
+#
+#   agentgateway -f gateway/config.yaml
+#
+# agentgateway expands ${...} and $NAME environment variables in this file
+# before parsing it; an unset variable without a default is an error.
+gateways:
+  default:
+    port: ${GATEWAY_PORT:-3000}
+
+llm:
+  models:
+  # Every model name the client sends goes to the OpenAI API. Replace or add
+  # providers here (see the README for Vertex AI and Azure OpenAI); the
+  # processor sees the client's Chat Completions format whatever the provider.
+  - name: "*"
+    provider: openAI
+    params:
+      # Sent as `Authorization: Bearer ...` to the provider, replacing the
+      # header the processor already removed from the client's request.
+      apiKey: "$OPENAI_API_KEY"
+  policies:
+    # Bounds the provider call: agentgateway's requestTimeout runs from the
+    # start of the request until the provider's response reaches the gateway
+    # (for a buffered completion, the whole completion), and answers a slower
+    # provider with HTTP 504. It does not cover the response phase of extProc,
+    # where Watcher decides, so a long grade is never cut short by it; the
+    # processor bounds that decision itself (420 seconds) and answers a slower
+    # one with HTTP 503. agentgateway sets no route timeout by default.
+    timeout:
+      requestTimeout: 300s
+    # Route-level external processing: it sees the client-format request
+    # before agentgateway translates it for the provider, and the
+    # client-format response after agentgateway translates it back.
+    extProc:
+      host: ${WATCHER_PROCESSOR_ADDRESS:-127.0.0.1:50051}
+      # A processor that cannot be reached answers requests with an error, and
+      # one that fails or disconnects while a buffered response is pending
+      # ends it with HTTP 500. If it stops during a streamed response,
+      # agentgateway keeps HTTP 200 and ends the body cleanly after the events
+      # the processor had released, with no error event; held events (tool
+      # calls, and a text-only stream's finish chunk and [DONE]) are never
+      # released. failClosed covers a processor that fails or disconnects, not
+      # one that closes its stream successfully after request processing:
+      # agentgateway then skips response processing and returns the upstream
+      # response unchecked. For requests it forwards, the Watcher processor
+      # keeps reading the stream through response processing.
+      failureMode: failClosed
+      processingOptions:
+        requestHeaderMode: send
+        responseHeaderMode: send
+        # Buffered bodies, so the processor reads a complete request before
+        # the provider is called and a complete response before the client
+        # receives any of it. For a streamed response the processor switches
+        # to fullDuplexStreamed with mode_override (allowModeOverride).
+        requestBodyMode: buffered
+        responseBodyMode: buffered
+        allowModeOverride: true

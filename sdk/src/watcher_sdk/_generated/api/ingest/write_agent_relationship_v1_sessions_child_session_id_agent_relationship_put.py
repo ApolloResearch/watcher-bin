@@ -80,6 +80,8 @@ def sync_detailed(
     with sessions:write:any may link sessions with different owners. These checks
     apply to creation, retries and updates.
     Linking never changes ownership or grants transcript access.
+    After the relationship commits, saved native launch receipts may complete
+    missing spawning details. A failed completion preserves the parent link.
     Missing or unauthorized sessions and missing explicit message hashes return
     404. Without a message hash, the server searches this parent
     for the native spawning-call ID; an absent call leaves the hash null in the
@@ -135,6 +137,8 @@ def sync(
     with sessions:write:any may link sessions with different owners. These checks
     apply to creation, retries and updates.
     Linking never changes ownership or grants transcript access.
+    After the relationship commits, saved native launch receipts may complete
+    missing spawning details. A failed completion preserves the parent link.
     Missing or unauthorized sessions and missing explicit message hashes return
     404. Without a message hash, the server searches this parent
     for the native spawning-call ID; an absent call leaves the hash null in the
@@ -185,6 +189,8 @@ async def asyncio_detailed(
     with sessions:write:any may link sessions with different owners. These checks
     apply to creation, retries and updates.
     Linking never changes ownership or grants transcript access.
+    After the relationship commits, saved native launch receipts may complete
+    missing spawning details. A failed completion preserves the parent link.
     Missing or unauthorized sessions and missing explicit message hashes return
     404. Without a message hash, the server searches this parent
     for the native spawning-call ID; an absent call leaves the hash null in the
@@ -238,6 +244,8 @@ async def asyncio(
     with sessions:write:any may link sessions with different owners. These checks
     apply to creation, retries and updates.
     Linking never changes ownership or grants transcript access.
+    After the relationship commits, saved native launch receipts may complete
+    missing spawning details. A failed completion preserves the parent link.
     Missing or unauthorized sessions and missing explicit message hashes return
     404. Without a message hash, the server searches this parent
     for the native spawning-call ID; an absent call leaves the hash null in the

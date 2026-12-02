@@ -5,10 +5,8 @@ operator; unmapped native Copilot accounts use verified numeric GitHub IDs.
 Restrict access to Watcher to trusted gateway and authentication-proxy callers.
 """
 
-import json
 import os
 import re
-from uuid import NAMESPACE_URL, uuid5
 
 import httpx
 from fastapi import HTTPException
@@ -16,6 +14,7 @@ from litellm.constants import LITELLM_PROXY_MASTER_KEY_ALIAS
 from litellm.proxy._types import UserAPIKeyAuth
 
 from watcher_sdk import AsyncWatcherClient
+from watcher_sdk.capture import scope_litellm_session
 
 
 def account_email(user: UserAPIKeyAuth) -> str:
@@ -73,8 +72,8 @@ def account_session(user: UserAPIKeyAuth, session_id: str) -> str:
     ``account_identity`` validates the account first and may raise HTTP 401.
     """
     account_identity(user)
-    identity = json.dumps(["watcher-litellm", user.user_id, session_id], separators=(",", ":"))
-    return "litellm:" + str(uuid5(NAMESPACE_URL, identity))
+    assert user.user_id is not None
+    return scope_litellm_session(user.user_id, session_id)
 
 
 def proxy_client(user: UserAPIKeyAuth) -> AsyncWatcherClient:

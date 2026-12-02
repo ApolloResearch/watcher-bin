@@ -34,6 +34,7 @@ from watcher_litellm.callback import (
 )
 from watcher_litellm.config import main
 from watcher_litellm.copilot import NativeRequest
+from watcher_litellm.proxy_auth import account_session
 from watcher_litellm.streams import IncompleteStream, UnsupportedStream, assemble, encode
 
 from watcher_sdk import AsyncWatcherClient
@@ -433,6 +434,34 @@ def _stub_client(handler: Any) -> Any:
 
 
 class TestHooks:
+    @pytest.mark.parametrize("account_id", ["a" * 1025, "a\u0080b"], ids=["too-long", "control-character"])
+    async def test_proxy_account_outside_receipt_limits_can_grade_child_calls(
+        self, monkeypatch: pytest.MonkeyPatch, account_id: str
+    ) -> None:
+        monkeypatch.setenv("WATCHER_AUTH_MODE", "proxy")
+        monkeypatch.setenv("WATCHER_API_URL", "http://watcher.test")
+        monkeypatch.setenv("WATCHER_PROXY_AUTH_TOKEN", "fixture")
+        user = UserAPIKeyAuth(user_id=account_id, user_email="dev@example.com")
+        data = _proxy_data(
+            "/v1/chat/completions",
+            {"model": "m", "messages": []},
+            {"user-agent": "opencode/1", "x-opencode-session-id": "child", "x-opencode-parent-session-id": "parent"},
+        )
+        sent = []
+
+        def capture(request: httpx.Request) -> httpx.Response:
+            sent.append(json.loads(request.content))
+            return httpx.Response(200, json=[_outcome("allow", "call_0")])
+
+        callback = WatcherCallback(_stub_client(capture))
+        await callback.async_pre_call_hook(user, None, data, "completion")
+        response = _chat_response("read")
+        assert await callback.async_post_call_success_hook(data, user, response) is response
+        (body,) = sent
+        assert body["conversation"] == {"namespace": "other", "id": account_session(user, "opencode:child")}
+        assert body["parent_conversation"] == {"namespace": "other", "id": account_session(user, "opencode:parent")}
+        assert "native_context" not in body
+
     async def test_provider_run_tool_search_is_released_and_the_loaded_tool_is_gated(
         self, native_copilot_request: NativeRequest
     ) -> None:

@@ -7,7 +7,7 @@ separate lets integrations share a native conversation without sharing a name.
 
 import json
 from typing import Annotated, Literal, Self
-from uuid import UUID
+from uuid import NAMESPACE_URL, UUID, uuid5
 
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
@@ -78,3 +78,52 @@ class CaptureSource(BaseModel, frozen=True):
 
     type: CaptureKind
     name: Annotated[str, Field(min_length=1, max_length=64, pattern=r"^[a-z0-9][a-z0-9_-]*$")] | None = None
+
+
+def scope_litellm_session(account_id: str, session_id: str) -> str:
+    """Reproduce LiteLLM's stable account-scoped ID without authenticating the account.
+
+    Gateways validate the account before calling this. The server uses the same
+    framing to interpret native child IDs; the result grants no session access.
+    """
+    identity = json.dumps(["watcher-litellm", account_id, session_id], separators=(",", ":"))
+    return "litellm:" + str(uuid5(NAMESPACE_URL, identity))
+
+
+class NativeConversationContext(BaseModel):
+    """Interpret native spawning receipts within one explicitly selected conversation.
+
+    ``conversation`` is the native identity before gateway account scoping.
+    ``litellm_account_id`` is present only for LiteLLM's authenticated proxy mode.
+    Callers must verify ``selected_conversation`` equals the authoritative capture
+    identity. This context is neither a matching alias nor an authorization grant;
+    custom-ID overrides omit it.
+    """
+
+    model_config = ConfigDict(extra="forbid")
+
+    conversation: ConversationIdentity
+    litellm_account_id: Annotated[str, Field(min_length=1, max_length=1024)] | None = None
+
+    @model_validator(mode="after")
+    def _native_only(self) -> Self:
+        """Reject custom identity and malformed account scope before receipt interpretation."""
+        if self.conversation.namespace == "other":
+            raise ValueError("native_context_requires_native_identity")
+        if self.litellm_account_id is not None:
+            validate_conversation_id(self.litellm_account_id, max_length=1024)
+        return self
+
+    def map_identity(self, identity: ConversationIdentity) -> ConversationIdentity:
+        """Apply this capture's account scope to a native identity, without adding aliases."""
+        if self.litellm_account_id is None:
+            return identity
+        return ConversationIdentity(
+            namespace="other",
+            id=scope_litellm_session(self.litellm_account_id, f"{identity.namespace}:{identity.id}"),
+        )
+
+    @property
+    def selected_conversation(self) -> ConversationIdentity:
+        """The sole matching identity this context must reproduce on the capture."""
+        return self.map_identity(self.conversation)

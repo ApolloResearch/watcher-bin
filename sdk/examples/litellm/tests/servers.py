@@ -36,6 +36,14 @@ class ProviderState:
     # When set, Responses replies end incomplete for this reason, such as
     # "max_output_tokens", instead of completing.
     responses_incomplete: str | None = None
+    # When set, tool arguments include the request number, so every replacement
+    # proposes a new operation instead of repeating a refused one.
+    fresh_arguments: bool = False
+
+
+def _arguments(state: ProviderState, index: int) -> dict[str, str]:
+    path = f"f{index}-{len(state.requests)}" if state.fresh_arguments else f"f{index}"
+    return {"path": path}
 
 
 @dataclass
@@ -55,7 +63,11 @@ def _sse(data: dict[str, Any], event: str | None = None) -> str:
 
 def _chat(state: ProviderState, body: dict[str, Any]) -> dict[str, Any]:
     calls = [
-        {"id": f"call_{i}", "type": "function", "function": {"name": name, "arguments": json.dumps({"path": f"f{i}"})}}
+        {
+            "id": f"call_{i}",
+            "type": "function",
+            "function": {"name": name, "arguments": json.dumps(_arguments(state, i))},
+        }
         for i, name in enumerate(state.tools)
     ]
     message: dict[str, Any] = {"role": "assistant", "content": None if calls else state.text}
@@ -102,7 +114,7 @@ def _responses(state: ProviderState, body: dict[str, Any]) -> dict[str, Any]:
             "id": f"fc_{i}",
             "call_id": f"call_{i}",
             "name": name,
-            "arguments": json.dumps({"path": f"f{i}"}),
+            "arguments": json.dumps(_arguments(state, i)),
             "status": "completed",
         }
         for i, name in enumerate(state.tools)
@@ -148,7 +160,7 @@ def _responses_stream(response: dict[str, Any]) -> Iterator[str]:
 
 def _messages(state: ProviderState, body: dict[str, Any]) -> dict[str, Any]:
     content: list[dict[str, Any]] = [
-        {"type": "tool_use", "id": f"toolu_{i}", "name": name, "input": {"path": f"f{i}"}}
+        {"type": "tool_use", "id": f"toolu_{i}", "name": name, "input": _arguments(state, i)}
         for i, name in enumerate(state.tools)
     ] or [{"type": "text", "text": state.text}]
     return {

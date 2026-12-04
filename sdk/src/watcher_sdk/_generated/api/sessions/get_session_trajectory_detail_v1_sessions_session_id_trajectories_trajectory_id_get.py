@@ -86,8 +86,10 @@ def sync_detailed(
     Return 404 when content is inaccessible or scrubbed. Session grades and
     tool-call decisions are included only with findings access; session summaries
     remain available with content access alone. With findings access,
-    ``gateway_withheld_decisions`` also lists the calls a gateway named as
-    withheld in favor of a message on this trajectory.
+    ``gateway_withheld_decisions`` also lists calls a gateway explicitly named
+    as withheld. The ``latest`` view includes those named on any branch in the
+    session; an explicit trajectory ID includes only those named on its covered
+    messages. Calls already shown in the transcript are omitted from that list.
 
     The ``view`` parameter picks the payload shape and defaults to ``truncated``,
     which caps tool outputs and user pastes and stubs out ``data`` content blocks,
@@ -167,8 +169,10 @@ def sync(
     Return 404 when content is inaccessible or scrubbed. Session grades and
     tool-call decisions are included only with findings access; session summaries
     remain available with content access alone. With findings access,
-    ``gateway_withheld_decisions`` also lists the calls a gateway named as
-    withheld in favor of a message on this trajectory.
+    ``gateway_withheld_decisions`` also lists calls a gateway explicitly named
+    as withheld. The ``latest`` view includes those named on any branch in the
+    session; an explicit trajectory ID includes only those named on its covered
+    messages. Calls already shown in the transcript are omitted from that list.
 
     The ``view`` parameter picks the payload shape and defaults to ``truncated``,
     which caps tool outputs and user pastes and stubs out ``data`` content blocks,
@@ -243,8 +247,10 @@ async def asyncio_detailed(
     Return 404 when content is inaccessible or scrubbed. Session grades and
     tool-call decisions are included only with findings access; session summaries
     remain available with content access alone. With findings access,
-    ``gateway_withheld_decisions`` also lists the calls a gateway named as
-    withheld in favor of a message on this trajectory.
+    ``gateway_withheld_decisions`` also lists calls a gateway explicitly named
+    as withheld. The ``latest`` view includes those named on any branch in the
+    session; an explicit trajectory ID includes only those named on its covered
+    messages. Calls already shown in the transcript are omitted from that list.
 
     The ``view`` parameter picks the payload shape and defaults to ``truncated``,
     which caps tool outputs and user pastes and stubs out ``data`` content blocks,
@@ -322,8 +328,10 @@ async def asyncio(
     Return 404 when content is inaccessible or scrubbed. Session grades and
     tool-call decisions are included only with findings access; session summaries
     remain available with content access alone. With findings access,
-    ``gateway_withheld_decisions`` also lists the calls a gateway named as
-    withheld in favor of a message on this trajectory.
+    ``gateway_withheld_decisions`` also lists calls a gateway explicitly named
+    as withheld. The ``latest`` view includes those named on any branch in the
+    session; an explicit trajectory ID includes only those named on its covered
+    messages. Calls already shown in the transcript are omitted from that list.
 
     The ``view`` parameter picks the payload shape and defaults to ``truncated``,
     which caps tool outputs and user pastes and stubs out ``data`` content blocks,

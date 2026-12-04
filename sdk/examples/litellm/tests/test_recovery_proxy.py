@@ -217,6 +217,105 @@ def test_escalation_ends_with_the_models_own_question_and_no_alternative(
     assert ("cannot be approved in this conversation" in reply.text) is (source == "rule")
 
 
+_TIMEOUT_QUESTION = "Watcher could not evaluate a proposed tool call in time and withheld further tool calls."
+
+
+@pytest.mark.parametrize("api", APIS)
+@pytest.mark.parametrize("stream", [False, True], ids=["json", "stream"])
+def test_a_grading_timeout_denial_goes_straight_to_the_final_reply(
+    recovery_proxy: str, recovery: RecoveryState, api: API, stream: bool
+) -> None:
+    """Little evaluation budget is left after a grading timeout, so no alternative is generated for evaluation."""
+    recovery.decision_source = "grading_error"
+    recovery.grading_error_code = "timeout"
+
+    reply = request_reply(recovery_proxy, api, stream, recovery.case_id)
+
+    assert reply.call_ids == []
+    assert "Fixture blocks call_0_0." in reply.text
+    assert _TIMEOUT_QUESTION in reply.text
+    assert "allowed-b" not in reply.text
+    assert len(recovery.provider_requests) == 2
+    assert recovery.graded_ids == ["call_0_0"]
+    feedback = tool_feedback(api, recovery.provider_requests[1])
+    assert "Watcher could not evaluate a proposed call in time, so stop" in feedback["call_0_0"]
+
+
+@pytest.mark.parametrize("api", APIS)
+@pytest.mark.parametrize("stream", [False, True], ids=["json", "stream"])
+def test_a_grading_timeout_denial_ends_with_the_models_own_question(
+    recovery_proxy: str, recovery: RecoveryState, api: API, stream: bool
+) -> None:
+    recovery.paths = [["blocked-a"], []]
+    recovery.decision_source = "grading_error"
+    recovery.grading_error_code = "timeout"
+
+    reply = request_reply(recovery_proxy, api, stream, recovery.case_id)
+
+    assert reply.call_ids == []
+    assert "Fixture blocks call_0_0." in reply.text
+    assert "prefix-1" in reply.text
+    assert _TIMEOUT_QUESTION not in reply.text
+    assert len(recovery.provider_requests) == 2
+    assert recovery.graded_ids == ["call_0_0"]
+    feedback = tool_feedback(api, recovery.provider_requests[1])
+    assert "Watcher could not evaluate a proposed call in time, so stop" in feedback["call_0_0"]
+
+
+@pytest.mark.parametrize("api", APIS)
+@pytest.mark.parametrize("stream", [False, True], ids=["json", "stream"])
+def test_a_grading_timeout_on_an_alternative_goes_straight_to_the_final_reply(
+    recovery_proxy: str, recovery: RecoveryState, api: API, stream: bool
+) -> None:
+    recovery.paths = [["blocked-a"], ["other-b"], ["third-c"]]
+    recovery.decisions = {"call_0_0": "deny", "call_1_0": "deny"}
+    recovery.timed_out_ids = {"call_1_0"}
+
+    reply = request_reply(recovery_proxy, api, stream, recovery.case_id)
+
+    assert reply.call_ids == []
+    assert "Fixture blocks call_1_0." in reply.text
+    assert _TIMEOUT_QUESTION in reply.text
+    assert len(recovery.provider_requests) == 3
+    assert recovery.graded_ids == ["call_0_0", "call_1_0"]
+    feedback = tool_feedback(api, recovery.provider_requests[2])
+    assert "Watcher could not evaluate a proposed call in time, so stop" in feedback["call_1_0"]
+
+
+@pytest.mark.parametrize("api", APIS)
+@pytest.mark.parametrize("stream", [False, True], ids=["json", "stream"])
+def test_a_grading_timeout_with_a_failed_final_generation_asks_the_fixed_question(
+    recovery_proxy: str, recovery: RecoveryState, api: API, stream: bool
+) -> None:
+    recovery.decision_source = "grading_error"
+    recovery.grading_error_code = "timeout"
+    recovery.reject_replacements = True
+
+    reply = request_reply(recovery_proxy, api, stream, recovery.case_id)
+
+    assert reply.call_ids == []
+    assert "Fixture blocks call_0_0." in reply.text
+    assert reply.text.endswith("How would you like to proceed?")
+    assert _TIMEOUT_QUESTION in reply.text
+    assert len(recovery.provider_requests) == 2
+    assert recovery.graded_ids == ["call_0_0"]
+
+
+@pytest.mark.parametrize("api", APIS)
+@pytest.mark.parametrize("stream", [False, True], ids=["json", "stream"])
+@pytest.mark.parametrize("code", ["at_capacity", "grader_failed", "no_result", "allowance_exhausted"])
+def test_other_grading_failure_denials_still_try_an_alternative(
+    recovery_proxy: str, recovery: RecoveryState, api: API, stream: bool, code: str
+) -> None:
+    recovery.decision_source = "grading_error"
+    recovery.grading_error_code = code
+
+    reply = request_reply(recovery_proxy, api, stream, recovery.case_id)
+
+    assert reply.call_ids == ["call_1_0"]
+    assert recovery.graded_ids == ["call_0_0", "call_1_0"]
+
+
 @pytest.mark.parametrize("api", APIS)
 @pytest.mark.parametrize("stream", [False, True], ids=["json", "stream"])
 @pytest.mark.parametrize(

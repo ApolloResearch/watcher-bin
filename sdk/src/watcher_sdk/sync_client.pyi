@@ -307,21 +307,6 @@ class WatcherClient:
         limit: int = 100,
         offset: int = 0,
     ) -> GraderListResponse: ...
-    def create_grader(
-        self,
-        name: str,
-        header: str,
-        scores: Mapping[str, Mapping[str, object]],
-        description: str | None = None,
-        footer: str | None = None,
-        default_model: str | None = None,
-        include_thinking: bool = True,
-        include_explanation: bool = True,
-        include_summary: bool = True,
-        reasoning_effort: str | None = None,
-        reasoning_tokens: int | None = None,
-        public: bool = False,
-    ) -> GraderDetail: ...
     def get_grader(self, grader_id: str, version: int | None = None) -> GraderDetail: ...
     def update_grader(self, grader_id: str, **updates: object) -> GraderDetail: ...
     def delete_grader(self, grader_id: str) -> None: ...

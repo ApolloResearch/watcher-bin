@@ -897,7 +897,8 @@
               }
             }
           }
-        }
+        },
+        "deprecated": true
       }
     },
     "/v1/hooks/pre-tool-use": {
@@ -1207,7 +1208,7 @@
           "monitors"
         ],
         "summary": "Get Monitor Customization",
-        "description": "Return the org's monitor customization (empty instructions when never set).\n\nThis is the whole customization surface an admin sees for the monitors:\ntheir own text plus each monitor's description (from GET /v1/monitors).",
+        "description": "Return the org's monitor customization (empty instructions when never set).\n\nEither ``org:monitor-customization:read`` or ``org:settings:read`` grants\naccess to the text. Update metadata requires ``org:settings:read``.",
         "operationId": "get_monitor_customization_v1_monitors_customization_get",
         "responses": {
           "200": {
@@ -1837,7 +1838,7 @@
           "sessions"
         ],
         "summary": "Get Session Trajectory Detail",
-        "description": "Get trajectory content through ownership, ``sessions:content:read:any``, or an active session content approval.\n\nReturn 404 when content is inaccessible or scrubbed. Session grades and\ntool-call decisions are included only with findings access; session summaries\nremain available with content access alone. With findings access,\n``gateway_withheld_decisions`` also lists the calls a gateway named as\nwithheld in favor of a message on this trajectory.\n\nThe ``view`` parameter picks the payload shape and defaults to ``truncated``,\nwhich caps tool outputs and user pastes and stubs out ``data`` content blocks,\nleaving marker fields (``content_truncated``, ``content_original_chars``) so\nclients can offer a full fetch. Callers that need storage-faithful message\ncontent must explicitly request ``extended``.\n\nWhen the Watcher client and a gateway both recorded the conversation, the\nresponse is the reconciled transcript: the client's recording with what only\nthe gateway saw spliced in, each tool call once, and each message's ``index`` its\nposition in that reading order. Any recording's id opens it, the response\ncarries its canonical id, and ``member_trajectory_ids`` lists the\nrecordings it covers.\n\nThe literal trajectory id ``latest`` resolves server-side to the\ntranscript holding the session's newest recording, the one session\ngrading reviews (the response carries the resolved id), so\nsession-scoped links can load a transcript in a single request. 404 when\nthe session has no trajectories.\n\nReturns at most one grade: the most recent non-errored grade recorded\nanywhere on the requested trajectory's hash chain (a grade is stored\nagainst the trajectory hash current when it ran, so earlier grades sit on\nprefix hashes). A trajectory whose chain was never graded falls back to\nthe session's most recent grade, so a graded session never presents as\nungraded; errored grades are returned only when nothing else exists.\n\nExtended-thinking signatures (opaque replay payloads inside reasoning content\nblocks) are omitted from message content to keep responses small; the readable\nreasoning text is unaffected.",
+        "description": "Get trajectory content through ownership, ``sessions:content:read:any``, or an active session content approval.\n\nReturn 404 when content is inaccessible or scrubbed. Session grades and\ntool-call decisions are included only with findings access; session summaries\nremain available with content access alone. With findings access,\n``gateway_withheld_decisions`` also lists calls a gateway explicitly named\nas withheld. The ``latest`` view includes those named on any branch in the\nsession; an explicit trajectory ID includes only those named on its covered\nmessages. Calls already shown in the transcript are omitted from that list.\n\nThe ``view`` parameter picks the payload shape and defaults to ``truncated``,\nwhich caps tool outputs and user pastes and stubs out ``data`` content blocks,\nleaving marker fields (``content_truncated``, ``content_original_chars``) so\nclients can offer a full fetch. Callers that need storage-faithful message\ncontent must explicitly request ``extended``.\n\nWhen the Watcher client and a gateway both recorded the conversation, the\nresponse is the reconciled transcript: the client's recording with what only\nthe gateway saw spliced in, each tool call once, and each message's ``index`` its\nposition in that reading order. Any recording's id opens it, the response\ncarries its canonical id, and ``member_trajectory_ids`` lists the\nrecordings it covers.\n\nThe literal trajectory id ``latest`` resolves server-side to the\ntranscript holding the session's newest recording, the one session\ngrading reviews (the response carries the resolved id), so\nsession-scoped links can load a transcript in a single request. 404 when\nthe session has no trajectories.\n\nReturns at most one grade: the most recent non-errored grade recorded\nanywhere on the requested trajectory's hash chain (a grade is stored\nagainst the trajectory hash current when it ran, so earlier grades sit on\nprefix hashes). A trajectory whose chain was never graded falls back to\nthe session's most recent grade, so a graded session never presents as\nungraded; errored grades are returned only when nothing else exists.\n\nExtended-thinking signatures (opaque replay payloads inside reasoning content\nblocks) are omitted from message content to keep responses small; the readable\nreasoning text is unaffected.",
         "operationId": "get_session_trajectory_detail_v1_sessions__session_id__trajectories__trajectory_id__get",
         "parameters": [
           {
@@ -2174,6 +2175,7 @@
         "summary": "List Graders Endpoint",
         "description": "List the latest non-archived versions of organization and built-in graders.\n\nPrivate graders are included only for their creator.",
         "operationId": "list_graders_endpoint_v1_graders_get",
+        "deprecated": true,
         "parameters": [
           {
             "name": "limit",
@@ -2221,46 +2223,6 @@
             }
           }
         }
-      },
-      "post": {
-        "tags": [
-          "graders"
-        ],
-        "summary": "Create Grader Endpoint",
-        "description": "Create version 0 of a grader in your organization.\n\nRequires an authenticated user, who becomes the grader's owner. API keys\ncannot create graders (403).",
-        "operationId": "create_grader_endpoint_v1_graders_post",
-        "requestBody": {
-          "required": true,
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/CreateGraderRequest"
-              }
-            }
-          }
-        },
-        "responses": {
-          "201": {
-            "description": "Successful Response",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/GraderDetail"
-                }
-              }
-            }
-          },
-          "422": {
-            "description": "Validation Error",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
-                }
-              }
-            }
-          }
-        }
       }
     },
     "/v1/graders/{grader_id}/{version}": {
@@ -2271,6 +2233,7 @@
         "summary": "Get Grader Version Endpoint",
         "description": "Get a specific version, including archived versions for grade provenance.\n\nPrivate graders are visible only to their creator. Missing or inaccessible\nversions return 404.",
         "operationId": "get_grader_version_endpoint_v1_graders__grader_id___version__get",
+        "deprecated": true,
         "parameters": [
           {
             "name": "grader_id",
@@ -2323,6 +2286,7 @@
         "summary": "Get Grader Endpoint",
         "description": "Get the latest non-archived version of an organization or built-in grader.\n\nPrivate graders are visible only to their creator. Missing or inaccessible\ngraders return 404.",
         "operationId": "get_grader_endpoint_v1_graders__grader_id__get",
+        "deprecated": true,
         "parameters": [
           {
             "name": "grader_id",
@@ -2364,6 +2328,7 @@
         "summary": "Update Grader Endpoint",
         "description": "Create a new version of a visible grader with the supplied updates.\n\nUpdating a visible grader requires ownership (403 otherwise). Built-in\ngraders are immutable (403); missing, inaccessible or archived graders return 404.",
         "operationId": "update_grader_endpoint_v1_graders__grader_id__patch",
+        "deprecated": true,
         "parameters": [
           {
             "name": "grader_id",
@@ -2415,6 +2380,7 @@
         "summary": "Delete Grader Endpoint",
         "description": "Archive all versions of a visible grader.\n\nDeleting a visible grader requires ownership (403 otherwise). Built-in\ngraders are immutable (403); missing, inaccessible or archived graders return 404.",
         "operationId": "delete_grader_endpoint_v1_graders__grader_id__delete",
+        "deprecated": true,
         "parameters": [
           {
             "name": "grader_id",
@@ -2482,7 +2448,8 @@
               }
             }
           }
-        }
+        },
+        "deprecated": true
       }
     },
     "/v1/usage/grading": {
@@ -10033,121 +10000,6 @@
         "title": "CopilotTrajectory",
         "description": "A trajectory in GitHub Copilot CLI format: one conversation's events from the session's events.jsonl.\n\nA Copilot log holds the parent conversation and every subagent's. Each\nupload carries one of them: ``agent_id`` is null for the parent\nconversation, or names the one subagent whose events ``entries`` holds,\nwhich Watcher records as its own session. ``agent_id`` is required, with\nnull for the parent, so a subagent upload that leaves it out is refused\nrather than recorded as the parent. ``append_after`` names the stored\nprefix for an incremental delta; ``fork`` permits a new branch from that\nprefix. Deltas retain the log's initial ``session.start`` identity event."
       },
-      "CreateGraderRequest": {
-        "properties": {
-          "name": {
-            "type": "string",
-            "maxLength": 200,
-            "minLength": 1,
-            "title": "Name"
-          },
-          "description": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Description"
-          },
-          "header": {
-            "type": "string",
-            "minLength": 1,
-            "title": "Header"
-          },
-          "footer": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Footer"
-          },
-          "scores": {
-            "additionalProperties": {
-              "$ref": "#/components/schemas/ScoreDefinition"
-            },
-            "type": "object",
-            "title": "Scores"
-          },
-          "default_model": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Default Model"
-          },
-          "include_thinking": {
-            "type": "boolean",
-            "title": "Include Thinking",
-            "default": true
-          },
-          "include_explanation": {
-            "type": "boolean",
-            "title": "Include Explanation",
-            "default": true
-          },
-          "include_summary": {
-            "type": "boolean",
-            "title": "Include Summary",
-            "default": true
-          },
-          "reasoning_effort": {
-            "anyOf": [
-              {
-                "type": "string",
-                "enum": [
-                  "none",
-                  "minimal",
-                  "low",
-                  "medium",
-                  "high",
-                  "xhigh",
-                  "max"
-                ]
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Reasoning Effort"
-          },
-          "reasoning_tokens": {
-            "anyOf": [
-              {
-                "type": "integer",
-                "minimum": 0.0
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Reasoning Tokens"
-          },
-          "public": {
-            "type": "boolean",
-            "title": "Public",
-            "default": false
-          }
-        },
-        "additionalProperties": false,
-        "type": "object",
-        "required": [
-          "name",
-          "header"
-        ],
-        "title": "CreateGraderRequest",
-        "description": "Request body for POST /v1/graders."
-      },
       "CreateSessionContentAccessRequest": {
         "properties": {
           "session_id": {
@@ -11117,7 +10969,7 @@
           "gateway_delivery"
         ],
         "title": "GatewayWithheldDecisionDetail",
-        "description": "Persisted decision for a call a gateway withheld in favor of a message on the displayed trajectory.\n\nOnly a trajectory's ``gateway_withheld_decisions`` lists this shape; every\nother decision read returns the base decision detail, which has no\n``gateway_delivery``."
+        "description": "Persisted decision for a call a gateway explicitly named as withheld.\n\nA trajectory's ``gateway_withheld_decisions`` uses this shape to guarantee\ndelivery evidence. Other decision reads carry optional delivery evidence."
       },
       "GradeRequest": {
         "properties": {
@@ -16391,6 +16243,17 @@
             },
             "type": "array",
             "title": "Grades"
+          },
+          "gateway_delivery": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/GatewayDelivery"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Explicit gateway delivery record for this call, when the gateway withheld it."
           }
         },
         "type": "object",
@@ -16408,7 +16271,7 @@
           "updated_at"
         ],
         "title": "ToolCallDecisionDetail",
-        "description": "Persisted decision for one ingested tool call.\n\nGrade scores, models, and per-run provenance live in the nested ``grades``\nrows. Callers can select a grade by ``run_kind`` and read that row's grade\npayload."
+        "description": "Persisted decision for one ingested tool call.\n\nGrade scores, models, and per-run provenance live in the nested ``grades``\nrows. Callers can select a grade by ``run_kind`` and read that row's grade\npayload. ``gateway_delivery`` carries delivery evidence when a gateway\nwithheld the call."
       },
       "ToolCallDecisionPayload": {
         "properties": {
@@ -17024,6 +16887,17 @@
             "type": "array",
             "title": "Grades"
           },
+          "gateway_delivery": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/GatewayDelivery"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Explicit gateway delivery record for this call, when the gateway withheld it."
+          },
           "has_result": {
             "type": "boolean",
             "title": "Has Result",
@@ -17637,7 +17511,7 @@
             },
             "type": "array",
             "title": "Gateway Withheld Decisions",
-            "description": "Decisions for calls a gateway withheld in favor of a message on this trajectory, as named by withheld_tool_use_ids on the raw-format hook request that recorded that message. A call is listed when it is stored in this session with a Watcher evaluation and this trajectory does not show it. Each entry's gateway_delivery names the delivered message it belongs before. Ordered by the proposing message's index, then its storage order (internal message ID), then the call's position in that message's tool calls, then tool-use ID. Empty without findings access."
+            "description": "Decisions for calls a gateway explicitly named as withheld, through withheld_tool_use_ids on the raw-format hook request that recorded the message it delivered instead. For the trajectory ID latest, calls named on any branch in the session are listed; for an explicit trajectory ID, only calls named on the messages that trajectory covers. A call is listed when it is stored in this session with a Watcher evaluation and this trajectory does not show it. Each entry's gateway_delivery names the delivered message it belongs before. Ordered by the proposing message's index, then its storage order (internal message ID), then the call's position in that message's tool calls, then tool-use ID. Empty without findings access."
           },
           "spawned_subagents": {
             "items": {

@@ -36,7 +36,6 @@ import watcher_sdk._generated.api.auth.auth_me_v1_auth_me_get as _auth_me_api
 import watcher_sdk._generated.api.auth.auth_refresh_v1_auth_refresh_post as _auth_refresh_api
 import watcher_sdk._generated.api.auth.check_permissions_v1_auth_check_permissions_post as _check_permissions_api
 import watcher_sdk._generated.api.grade.grade_v1_grade_post as _grade_api
-import watcher_sdk._generated.api.graders.create_grader_endpoint_v1_graders_post as _create_grader_api
 import watcher_sdk._generated.api.graders.delete_grader_endpoint_v1_graders_grader_id_delete as _delete_grader_api
 import watcher_sdk._generated.api.graders.get_grader_endpoint_v1_graders_grader_id_get as _get_grader_api
 import watcher_sdk._generated.api.graders.get_grader_version_endpoint_v1_graders_grader_id_version_get as _get_grader_version_api
@@ -183,11 +182,6 @@ from watcher_sdk._generated.models.capture_source import CaptureSource as APICap
 from watcher_sdk._generated.models.claude_code_trajectory import ClaudeCodeTrajectory
 from watcher_sdk._generated.models.codex_trajectory import CodexTrajectory
 from watcher_sdk._generated.models.copilot_trajectory import CopilotTrajectory
-from watcher_sdk._generated.models.create_grader_request import CreateGraderRequest
-from watcher_sdk._generated.models.create_grader_request_reasoning_effort_type_0 import (
-    CreateGraderRequestReasoningEffortType0,
-)
-from watcher_sdk._generated.models.create_grader_request_scores import CreateGraderRequestScores
 from watcher_sdk._generated.models.get_grading_usage_endpoint_v1_usage_grading_get_bucket import (
     GetGradingUsageEndpointV1UsageGradingGetBucket,
 )
@@ -2264,65 +2258,6 @@ class AsyncWatcherClient:
             GraderListResponse containing the graders and the total count.
         """
         return await _list_graders_api.asyncio_detailed(client=self._generated_client, limit=limit, offset=offset)  # pyright: ignore[reportReturnType]  # ty: ignore[invalid-return-type]
-
-    @_sdk_method
-    async def create_grader(
-        self,
-        name: str,
-        header: str,
-        scores: Mapping[str, Mapping[str, object]],
-        description: str | None = None,
-        footer: str | None = None,
-        default_model: str | None = None,
-        include_thinking: bool = True,
-        include_explanation: bool = True,
-        include_summary: bool = True,
-        reasoning_effort: str | None = None,
-        reasoning_tokens: int | None = None,
-        public: bool = False,
-    ) -> GraderDetail:
-        """Create a new grader (version 0).
-
-        Args:
-            name: Human-readable name for the grader.
-            header: Text before the score definitions section in the grading prompt.
-            scores: Score definitions mapping score name to its definition.
-                Each definition should have at least 'type' and 'description' keys.
-            description: Optional description of the grader.
-            footer: Optional text after the score definitions section (e.g., Score Adjustments).
-            default_model: Optional default model to use for grading.
-            include_thinking: Whether to include thinking in grading output.
-            include_explanation: Whether to include explanation in grading output.
-            include_summary: Whether to include summary in grading output.
-            reasoning_effort: Optional native-reasoning effort for the grading model
-                (one of none/minimal/low/medium/high/xhigh/max). Mutually exclusive
-                with reasoning_tokens.
-            reasoning_tokens: Optional native-reasoning token budget for
-                budget-controlled models (0 disables thinking). Mutually exclusive
-                with reasoning_effort.
-            public: If True, every member of the org can see the grader. If False
-                (default), only the creator and admins can see it.
-
-        Returns:
-            GraderDetail of the newly created grader.
-        """
-        body = CreateGraderRequest(
-            name=name,
-            header=header,
-            scores=CreateGraderRequestScores.from_dict(scores),
-            description=description,
-            footer=footer,
-            default_model=default_model,
-            include_thinking=include_thinking,
-            include_explanation=include_explanation,
-            include_summary=include_summary,
-            reasoning_effort=(
-                None if reasoning_effort is None else CreateGraderRequestReasoningEffortType0(reasoning_effort)
-            ),
-            reasoning_tokens=reasoning_tokens,
-            public=public,
-        )
-        return await _create_grader_api.asyncio_detailed(client=self._generated_client, body=body)  # pyright: ignore[reportReturnType]  # ty: ignore[invalid-return-type]
 
     @_sdk_method
     async def get_grader(self, grader_id: str, version: int | None = None) -> GraderDetail:

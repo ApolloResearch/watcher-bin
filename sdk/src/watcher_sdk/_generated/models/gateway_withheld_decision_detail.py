@@ -35,11 +35,10 @@ T = TypeVar("T", bound="GatewayWithheldDecisionDetail")
 
 @_attrs_define
 class GatewayWithheldDecisionDetail:
-    """Persisted decision for a call a gateway withheld in favor of a message on the displayed trajectory.
+    """Persisted decision for a call a gateway explicitly named as withheld.
 
-    Only a trajectory's ``gateway_withheld_decisions`` lists this shape; every
-    other decision read returns the base decision detail, which has no
-    ``gateway_delivery``.
+    A trajectory's ``gateway_withheld_decisions`` uses this shape to guarantee
+    delivery evidence. Other decision reads carry optional delivery evidence.
 
         Attributes:
             tool_use_id (str):

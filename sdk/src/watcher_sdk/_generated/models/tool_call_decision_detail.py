@@ -23,6 +23,7 @@ from ..models.tool_status import ToolStatus
 from ..types import UNSET, Unset
 
 if TYPE_CHECKING:
+    from ..models.gateway_delivery import GatewayDelivery
     from ..models.tool_call_decision_detail_raw_tool_call import (
         ToolCallDecisionDetailRawToolCall,
     )
@@ -38,7 +39,8 @@ class ToolCallDecisionDetail:
 
     Grade scores, models, and per-run provenance live in the nested ``grades``
     rows. Callers can select a grade by ``run_kind`` and read that row's grade
-    payload.
+    payload. ``gateway_delivery`` carries delivery evidence when a gateway
+    withheld the call.
 
         Attributes:
             tool_use_id (str):
@@ -84,6 +86,8 @@ class ToolCallDecisionDetail:
             api_key_id (None | str | Unset): ID of the API key that authenticated the current evaluation.
             api_key_name (None | str | Unset): API key name at the time of the current evaluation.
             grades (list[ToolCallGradeDetail] | Unset):
+            gateway_delivery (GatewayDelivery | None | Unset): Explicit gateway delivery record for this call, when the
+                gateway withheld it.
     """
 
     tool_use_id: str
@@ -117,9 +121,12 @@ class ToolCallDecisionDetail:
     api_key_id: None | str | Unset = UNSET
     api_key_name: None | str | Unset = UNSET
     grades: list[ToolCallGradeDetail] | Unset = UNSET
+    gateway_delivery: GatewayDelivery | None | Unset = UNSET
     additional_properties: dict[str, Any] = _attrs_field(init=False, factory=dict)
 
     def to_dict(self) -> dict[str, Any]:
+        from ..models.gateway_delivery import GatewayDelivery
+
         tool_use_id = self.tool_use_id
 
         tool_name = self.tool_name
@@ -281,6 +288,14 @@ class ToolCallDecisionDetail:
                 grades_item = grades_item_data.to_dict()
                 grades.append(grades_item)
 
+        gateway_delivery: dict[str, Any] | None | Unset
+        if isinstance(self.gateway_delivery, Unset):
+            gateway_delivery = UNSET
+        elif isinstance(self.gateway_delivery, GatewayDelivery):
+            gateway_delivery = self.gateway_delivery.to_dict()
+        else:
+            gateway_delivery = self.gateway_delivery
+
         field_dict: dict[str, Any] = {}
         field_dict.update(self.additional_properties)
         field_dict.update(
@@ -338,11 +353,14 @@ class ToolCallDecisionDetail:
             field_dict["api_key_name"] = api_key_name
         if grades is not UNSET:
             field_dict["grades"] = grades
+        if gateway_delivery is not UNSET:
+            field_dict["gateway_delivery"] = gateway_delivery
 
         return field_dict
 
     @classmethod
     def from_dict(cls, src_dict: Mapping[str, Any]) -> Self:
+        from ..models.gateway_delivery import GatewayDelivery
         from ..models.tool_call_decision_detail_raw_tool_call import (
             ToolCallDecisionDetailRawToolCall,
         )
@@ -631,6 +649,23 @@ class ToolCallDecisionDetail:
 
                 grades.append(grades_item)
 
+        def _parse_gateway_delivery(data: object) -> GatewayDelivery | None | Unset:
+            if data is None:
+                return data
+            if isinstance(data, Unset):
+                return data
+            try:
+                if not isinstance(data, dict):
+                    raise TypeError()
+                gateway_delivery_type_0 = GatewayDelivery.from_dict(data)
+
+                return gateway_delivery_type_0
+            except (TypeError, ValueError, AttributeError, KeyError):
+                pass
+            return cast(GatewayDelivery | None | Unset, data)
+
+        gateway_delivery = _parse_gateway_delivery(d.pop("gateway_delivery", UNSET))
+
         tool_call_decision_detail = cls(
             tool_use_id=tool_use_id,
             tool_name=tool_name,
@@ -663,6 +698,7 @@ class ToolCallDecisionDetail:
             api_key_id=api_key_id,
             api_key_name=api_key_name,
             grades=grades,
+            gateway_delivery=gateway_delivery,
         )
 
         tool_call_decision_detail.additional_properties = d

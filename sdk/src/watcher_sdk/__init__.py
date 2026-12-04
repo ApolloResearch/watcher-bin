@@ -49,7 +49,7 @@ Error handling::
 
 Exported models (from the generated API schema):
     AvailableSessionDetailResponse, ClaudeCodeTrajectory, CodexTrajectory, CopilotTrajectory,
-    CreateGraderRequest, GradeRequest, GradeResponse,
+    GradeRequest, GradeResponse,
     GradeResult, GraderDetail, GraderListResponse, GraderSearchRequest,
     GraderSearchResponse, GraderSummary, HealthResponse, IngestRequest,
     ModelsConfig, OrgManagedSettingsDoc, OrgManagedSettingsResolved, SuggestedModel,
@@ -73,7 +73,6 @@ if TYPE_CHECKING:
         ClaudeCodeTrajectory,
         CodexTrajectory,
         CopilotTrajectory,
-        CreateGraderRequest,
         GraderDetail,
         GradeRequest,
         GradeResponse,
@@ -149,7 +148,6 @@ _EXPORTS: dict[str, str] = {
     "ClaudeCodeTrajectory": "watcher_sdk._generated.models",
     "CodexTrajectory": "watcher_sdk._generated.models",
     "CopilotTrajectory": "watcher_sdk._generated.models",
-    "CreateGraderRequest": "watcher_sdk._generated.models",
     "GraderDetail": "watcher_sdk._generated.models",
     "GradeRequest": "watcher_sdk._generated.models",
     "GradeResponse": "watcher_sdk._generated.models",
@@ -290,7 +288,6 @@ __all__ = [
     "ClaudeCodeTrajectory",
     "CodexTrajectory",
     "CopilotTrajectory",
-    "CreateGraderRequest",
     "GradeRequest",
     "GradeResponse",
     "GradeResult",

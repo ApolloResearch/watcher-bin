@@ -12,8 +12,9 @@ events until it has an allow (or observe-mode deferred) decision. All output is
 re-encoded from validated events. Refused calls become ordinary text notices.
 After a denial the model is asked for another approach, with at most three
 proposals per client request; alternatives stream through the same gates. After
-an escalation, or a third blocked proposal, one last generation asks the model
-to stop and put the question to the user, and any call it proposes is withheld.
+an escalation, a third blocked proposal or a denial made because Watcher's
+grading timed out, one last generation asks the model to stop and put the
+question to the user, and any call it proposes is withheld.
 A fixed question replaces that reply when it fails or times out, and follows
 it when it has no text or was cut off.
 Already released calls retain their approval; internal recovery receipts state
@@ -29,7 +30,7 @@ names every call withheld from a refused proposal
 calls are never named. Watcher skips a named call it never evaluated, such as
 one from a proposal refused locally as a repeat.
 
-Each evaluation has a 300-second default deadline. After a refusal, its remaining
+Each evaluation has a 420-second default deadline. After a refusal, its remaining
 budget also bounds draining that proposal, replacement generation and evaluation.
 Running out of it ends the response with an error, except during the last
 generation, which falls back to the fixed question.
@@ -94,7 +95,7 @@ from watcher_litellm.streams import (
 )
 from watcher_litellm.system_notice import system_notice_fields
 from watcher_sdk import AsyncWatcherClient, WatcherAPIError, WatcherError
-from watcher_sdk._generated.models import HookCallError, PreToolUseHookResponse
+from watcher_sdk._generated.models import GradingFailure, GradingFailureCode, HookCallError, PreToolUseHookResponse
 from watcher_sdk.capture import CaptureSource, ConversationIdentity, NativeConversationContext, validate_conversation_id
 from watcher_sdk.gateway_identity import IDENTITY_HEADER_NAMES, GatewayConversation, resolve_gateway_conversation
 
@@ -111,6 +112,9 @@ _RELEASED = {"allow", "deferred"}
 _GRADED = {"policy_gateway", "triage"}
 _NOTICE = "Watcher withheld the proposed tool call{plural} ({names}). No tool was run.\n\n{reasons}"
 _MAX_PROPOSALS = 3
+# The SDK's raw-hook budget, kept local so copies of this example installed
+# against a released SDK do not depend on its private constant.
+_DEFAULT_TIMEOUT_SECONDS = 420.0
 _T = TypeVar("_T")
 
 
@@ -155,7 +159,7 @@ class _Attempt(BaseModel):
 
 def _stops(denials: list[ToolDenial], number: int) -> bool:
     """Whether refusing proposal ``number`` (from 0) ends recovery with a final, text-only generation."""
-    return number == _MAX_PROPOSALS - 1 or any(denial.is_escalation for denial in denials)
+    return number == _MAX_PROPOSALS - 1 or any(denial.is_escalation or denial.grading_timed_out for denial in denials)
 
 
 def _withheld_unevaluated(calls: list[ToolCall]) -> list[ToolDenial]:
@@ -499,7 +503,7 @@ class WatcherCallback(CustomLogger):
         self,
         client_factory: Callable[[], AsyncWatcherClient] | None = None,
         *,
-        timeout_seconds: float = 300,
+        timeout_seconds: float = _DEFAULT_TIMEOUT_SECONDS,
         max_stream_chunks: int = 100_000,
         ping_seconds: float = 10,
     ) -> None:
@@ -632,6 +636,9 @@ class WatcherCallback(CustomLogger):
                     reason=explanation if isinstance(explanation, str) and explanation else "Approval is required.",
                     is_escalation=output.decision == "escalate",
                     user_can_approve=output.decision == "escalate" and str(output.decision_source) in _GRADED,
+                    grading_timed_out=str(output.decision_source) == "grading_error"
+                    and isinstance(output.grading_error, GradingFailure)
+                    and output.grading_error.code == GradingFailureCode.TIMEOUT,
                 )
             )
         return denials
@@ -681,7 +688,7 @@ class WatcherCallback(CustomLogger):
         No buffered call has reached the client, so a refused proposal's siblings
         receive cancellation results. The returned single response contains only
         an approved alternative's executable calls and ordinary denial notices,
-        or, after an escalation or a third refusal, the model's text asking the
+        or, after an escalation, a third refusal or a grading-timeout denial, the model's text asking the
         user how to proceed.
         """
         api = route(data)
@@ -1061,7 +1068,7 @@ class WatcherCallback(CustomLogger):
     ) -> AsyncGenerator[bytes]:
         """Stream an original proposal, at most two evaluated replacements and a final reply as one response.
 
-        After an escalation or the third refused proposal, one more generation
+        After an escalation, the third refused proposal or a grading-timeout denial, one more generation
         is asked to stop and put the question to the user. It is read in full
         before any of it is delivered (``_final_chunks``), then delivered like
         any other text. ``stop_notice`` ends the response instead of an error

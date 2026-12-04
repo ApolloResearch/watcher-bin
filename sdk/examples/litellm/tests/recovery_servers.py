@@ -48,6 +48,10 @@ class RecoveryState(BaseModel):
     provider_gates: list[threading.Event] = Field(default_factory=lambda: [threading.Event() for _ in range(3)])
     watcher_status: int = 200
     decision_source: str = "rule"
+    grading_error_code: str | None = None
+    # Calls whose grading timed out, decided by the grading-failure policy
+    # regardless of ``decision_source`` and ``grading_error_code``.
+    timed_out_ids: set[str] = Field(default_factory=set)
     reject_replacements: bool = False
 
 
@@ -227,11 +231,24 @@ def watcher_app(holder: RecoveryHolder) -> FastAPI:
                 {
                     "decision": state.decisions.get(call_id, "allow"),
                     "judged_decision": state.decisions.get(call_id, "allow"),
-                    "decision_source": state.decision_source,
+                    "decision_source": "grading_error" if call_id in state.timed_out_ids else state.decision_source,
                     "enforcement_mode": "enforce",
                     "tool_use_id": call_id,
                     "verdict": {"explanation": f"Fixture blocks {call_id}."},
                     "latency_ms": 1.0,
+                    **(
+                        {"grading_error": {"code": "timeout", "stage": "gateway", "message": "Fixture"}}
+                        if call_id in state.timed_out_ids
+                        else {
+                            "grading_error": {
+                                "code": state.grading_error_code,
+                                "stage": "gateway",
+                                "message": "Fixture",
+                            }
+                        }
+                        if state.grading_error_code
+                        else {}
+                    ),
                 }
                 for call_id in ids
             ]

@@ -81,7 +81,10 @@ result asks the model to stop and ask the user whether to allow the call,
 with labelled options. The model writes that question itself, so on the
 next turn it reads its own words rather than a question the gateway put into
 its reply. The same final generation follows a third blocked proposal,
-asking the model to say what was blocked and ask how to proceed. Any call
+asking the model to say what was blocked and ask how to proceed. It also
+follows a denial made because Watcher's grading timed out (`decision_source`
+`grading_error` with code `timeout`): evaluating an alternative would likely
+time out as well and could use up the rest of the deadline. Any call
 the final generation proposes anyway is withheld without evaluation, and a
 fixed question to the user follows the reply's text. The same fixed question
 is added when the reply has no text or was cut off (token limit, content
@@ -120,7 +123,8 @@ the same tool name and arguments is blocked even under a new call ID. This
 check lasts for the current client request. It does not equate different
 commands or arguments that happen to have the same effect.
 
-After an escalation or three blocked proposals, the response ends normally
+After an escalation, three blocked proposals or a grading-timeout denial, the
+response ends normally
 with the notices, the final generation's text (or the fixed question) and any
 calls already approved and released. Before that final generation, a timeout,
 malformed proposal or Watcher error ends with an error instead. The callback does not generate alternatives for missing or
@@ -189,6 +193,13 @@ makes no progress. Resumed calls are evaluated normally.
 
 After an escalation, stop the autonomous workload for a person to decide how
 to proceed. Do not automatically resume it with an alternative approach.
+
+A denial whose reason is `Live grading unavailable - applied grading-failure
+policy` means Watcher did not judge the call: grading failed or ran out of
+time, and the grading-failure policy denied it. This includes a denial after a
+grading timeout. Do not re-prompt for an allowed approach. Retry the same turn
+later, since the cause is grading rather than the call, and stop for a person
+if grading fails again.
 
 ## Prerequisites
 
@@ -573,7 +584,7 @@ withheld.
   previously released text and approved calls remain delivered. Policy denials
   and escalations instead use the bounded recovery flow above.
 
-Before any denial, each tool evaluation has a **300-second wall-clock
+Before any denial, each tool evaluation has a **420-second wall-clock
 deadline**. It starts when evaluation begins; earlier provider generation does
 not consume it. A non-streaming proposal has one deadline for its whole
 evaluation.
@@ -582,17 +593,56 @@ The first denial or escalation changes the scope: the rest of recovery shares
 that refused evaluation's existing deadline. Draining its provider stream,
 generating both possible alternatives, evaluating their calls and the final
 text-only generation all consume the remaining time. An evaluation that takes 120 seconds leaves at most
-180 seconds for recovery. Alternatives do not get a fresh 300 seconds.
+300 seconds for recovery. Alternatives do not get a fresh 420 seconds.
 Expiry before the final generation reports a timeout and withholds pending
-calls. Expiry or a provider failure during the final generation is not an
+calls. A denial after a grading timeout goes straight to the final generation,
+so it does not spend the remaining time on another evaluation. Other slow
+denials, such as a late grading failure with another code or a slow graded
+denial, keep the normal recovery in the remaining time, so they can end with a
+timeout. Expiry or a provider failure during the final generation is not an
 error: the response ends with the fixed question instead, so a client does not
 retry and regenerate the refused proposals. Keepalives do not extend either
 deadline.
 
-This is separate from Watcher's own per-stage timeouts. The callback overrides
-the SDK's 420-second raw-hook default and applies a total deadline in addition
-to its HTTP timeout. Watcher may finish and record grading, including its
-usage, after the callback times out or the client disconnects.
+The deadline matches the SDK's raw-hook budget. Watcher can spend up to about
+10 seconds on triage and 300 seconds on gateway review before returning the
+organization's grading-failure decision. The remaining time allows for request
+handling and transport, so the callback can apply that decision.
+
+The 420 seconds apply to each evaluation, not to an entire stream. Total
+request timeouts must cover provider generation, transport and all sequential
+evaluations. Budget up to 420 seconds per evaluation; recovery shares the
+refused call's allowance. For example, an allow after 300 seconds followed by
+a grading-failure denial after 310 seconds needs 610 seconds before any
+remaining recovery. The callback sets no total-duration limit on an
+all-allowed stream.
+
+On streamed client connections, set idle timeouts above the 10-second
+keepalive interval, with margin for network and scheduling delays. Keepalives
+do not extend total request timeouts. The proxy's request to Watcher receives
+no SSE keepalives; its timeouts must allow a full 420-second evaluation.
+
+Watcher's decision can take about 310 seconds, so a slow decision arrives only
+when every timeout between the client and Watcher allows that plus transport
+time. Buffered client requests also receive no keepalives. If a proxy or load
+balancer cannot allow 420 seconds, set `timeout_seconds` below that layer's
+limit, leaving room for any provider generation and transport time the layer
+also counts, so the callback ends the request with its own timeout error
+first. Put a module like this next to the LiteLLM config file, for example as
+`deadline_callback.py`, and set `litellm_settings.callbacks` to
+`deadline_callback.watcher_callback`:
+
+```python
+from watcher_litellm.callback import WatcherCallback
+
+watcher_callback = WatcherCallback(timeout_seconds=330)
+```
+
+Before rollout, check each timeout between the client, the proxy and Watcher
+against these budgets. The delayed-decision commands under [Tests](#tests)
+simulate slow Watcher decisions on a local proxy; they do not check deployed
+timeouts. Watcher may finish and record grading, including its usage, after
+the callback times out or the client disconnects.
 
 The callback does not retry a Watcher request that failed or timed out, because
 a retry can repeat billed LLM grading.
@@ -651,6 +701,7 @@ Docker, run from this directory after `uv sync`:
 ```bash
 litellm_evidence=$(mktemp -d /tmp/watcher-litellm-evidence.XXXXXX)
 uv run pytest tests/test_incremental_proxy.py tests/test_recovery_proxy.py \
+  tests/test_gateway_deadlines.py \
   -v -o junit_family=xunit1 \
   --basetemp="$litellm_evidence/run" --junitxml="$litellm_evidence/streaming.xml"
 ```
@@ -664,9 +715,13 @@ is recorded.
 The XML's `timing_seconds`, `timeout_seconds`,
 `keepalive_count` and `wire` properties retain client-observed timing and SSE
 frames; the temporary directory also contains the proxy log. The fast suite
-uses a two-second deadline and 0.1-second keepalives. To check the production
-defaults across all three APIs, run this additional command, which
-takes about 15 minutes:
+uses short deadlines and 0.1-second keepalives. The delayed-decision cases
+scale the callback default down and return a grading-failure decision after
+the previous deadline. The outage cases retry the failed turn, then resume the
+same session with that turn unanswered.
+
+To check the production timeout across all three APIs, run this additional
+command, which takes about 21 minutes:
 
 ```bash
 WATCHER_LITELLM_TEST_DEFAULT_TIMEOUT=1 uv run pytest tests/test_incremental_proxy.py \
@@ -674,6 +729,17 @@ WATCHER_LITELLM_TEST_DEFAULT_TIMEOUT=1 uv run pytest tests/test_incremental_prox
   --basetemp="$litellm_evidence/default-timeout-run" \
   --junitxml="$litellm_evidence/default-timeout.xml"
 ```
+
+To check delayed grading-failure decisions at the production deadline, run:
+
+```bash
+WATCHER_LITELLM_TEST_DEFAULT_TIMEOUT=1 uv run pytest tests/test_gateway_deadlines.py \
+  -k delayed -v
+```
+
+This checks allow, deny and escalate decisions, and a denial whose alternative
+would need another slow evaluation, buffered and streamed, across all three
+APIs. It takes about two hours.
 
 Live tests in `tests/live/` use a real Watcher server and real models. They
 replace the organization's managed settings with a test policy, so use a local

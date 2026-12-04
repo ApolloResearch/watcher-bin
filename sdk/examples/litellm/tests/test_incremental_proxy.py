@@ -404,13 +404,13 @@ def test_grading_failure_terminates_without_exposing_a_tool(
             assert [frame.wire for frame in reader.frames if frame.has_tool or is_error(frame)] == []
             assert any("Fixture denied this call." in frame.wire for frame in reader.frames)
             return
-        error = reader.through(is_error, timeout=310 if _USE_DEFAULT_TIMEOUT else 15)
+        error = reader.through(is_error, timeout=430 if _USE_DEFAULT_TIMEOUT else 15)
         reader.finish()
         assert not any(frame.has_tool for frame in reader.frames)
         assert not any("between" in frame.wire or "after" in frame.wire for frame in reader.frames)
         assert "Watcher" in error.wire
         if failure == "timeout":
-            expected = 300 if _USE_DEFAULT_TIMEOUT else 2
+            expected = 420 if _USE_DEFAULT_TIMEOUT else 2
             elapsed = error.received - grade.started
             assert expected - 0.5 < elapsed < expected + 2
             assert "timed out" in error.wire

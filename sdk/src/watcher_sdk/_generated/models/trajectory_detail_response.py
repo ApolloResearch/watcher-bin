@@ -48,12 +48,14 @@ class TrajectoryDetailResponse:
         source (str):
         created_at (datetime.datetime):
         tool_call_decisions (TrajectoryDetailResponseToolCallDecisions | Unset):
-        gateway_withheld_decisions (list[GatewayWithheldDecisionDetail] | Unset): Decisions for calls a gateway withheld
-            in favor of a message on this trajectory, as named by withheld_tool_use_ids on the raw-format hook request that
-            recorded that message. A call is listed when it is stored in this session with a Watcher evaluation and this
-            trajectory does not show it. Each entry's gateway_delivery names the delivered message it belongs before.
-            Ordered by the proposing message's index, then its storage order (internal message ID), then the call's position
-            in that message's tool calls, then tool-use ID. Empty without findings access.
+        gateway_withheld_decisions (list[GatewayWithheldDecisionDetail] | Unset): Decisions for calls a gateway
+            explicitly named as withheld, through withheld_tool_use_ids on the raw-format hook request that recorded the
+            message it delivered instead. For the trajectory ID latest, calls named on any branch in the session are listed;
+            for an explicit trajectory ID, only calls named on the messages that trajectory covers. A call is listed when it
+            is stored in this session with a Watcher evaluation and this trajectory does not show it. Each entry's
+            gateway_delivery names the delivered message it belongs before. Ordered by the proposing message's index, then
+            its storage order (internal message ID), then the call's position in that message's tool calls, then tool-use
+            ID. Empty without findings access.
         spawned_subagents (list[SpawnedSubagent] | Unset):
         member_trajectory_ids (list[str] | Unset): The stored trajectories this transcript covers, its own id first. A
             conversation recorded by both the Watcher client and a gateway is read as one transcript that lists both

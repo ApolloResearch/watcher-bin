@@ -22,6 +22,11 @@ is a Python regex searched case-insensitively (unanchored) against the command
 string extracted from the tool input. Bash commands are split quote-awarely
 into segments on control operators and each segment must be covered; the most
 severe matching action wins (deny > escalate_human > escalate_triage > allow).
+
+Rules for shell text are written against ``Bash``, so a shell command run by
+another tool (Claude Code's ``Monitor``, ``PowerShell``, a tool with a
+``command`` field) is also evaluated as a ``Bash`` call, and its deny and
+human-review outcomes apply. ``Bash`` allow rules never approve it.
 """
 
 from __future__ import annotations
@@ -346,6 +351,29 @@ def extract_command_string(tool_name: str, tool_input: ToolInput) -> str | None:
     if tool_name in ("Bash", "Edit", "Write"):
         return None
     return _stringify_tool_input(tool_input)
+
+
+def shell_command_text(tool_name: str, tool_input: ToolInput) -> str | None:
+    """The command text a non-``Bash`` shell-input call runs, or ``None``.
+
+    Read from the ``command`` (else ``cmd``) field of a call :func:`is_shell_input`
+    recognises, when that field is non-empty text. :func:`evaluate_command_rules`
+    evaluates it as a ``Bash`` command, and the client resolves the paths it names.
+    ``None`` for ``Bash`` itself, which is evaluated directly.
+    """
+    if tool_name == "Bash" or not is_shell_input(tool_name, tool_input):
+        return None
+    if isinstance(tool_input, str):
+        try:
+            tool_input = json.loads(tool_input)
+        except ValueError:
+            return None
+    if not isinstance(tool_input, dict):
+        return None
+    command = tool_input.get("command")
+    if command is None:
+        command = tool_input.get("cmd")
+    return command if isinstance(command, str) and command else None
 
 
 # Multi-char control operators, checked before their single-char prefixes so
@@ -1232,12 +1260,20 @@ def evaluate_command_rules(
     ``RuleEvaluationLimitError`` and the caller grades. Other tools only run
     bounded searches, so any length is evaluated.
 
+    A shell-input tool other than ``Bash`` (:func:`shell_command_text`) is
+    evaluated twice under the same deadline: against its own rules as above,
+    and as ``Bash`` with its command text, keeping only that pass's deny or
+    human-review outcome. The more severe of the two decides, and a restriction
+    found that way also decides when the own pass could not finish.
+
     With ``engine="rust"``, a server's choice, the native engine compiles and answers every
     rule, and a rule it cannot check never asks a person: it refuses the pattern (an unported
     feature, or too large to build), the compile or a search runs out of time or fails, or the
     budget runs out before the rule. A deny or human-review match found anyway still decides, as
     above, except a deny behind an unchecked allow or triage rule; any other evaluation with an
-    unchecked rule raises :class:`RulesLeftUnchecked`, so the call is graded.
+    unchecked rule raises :class:`RulesLeftUnchecked`, so the call is graded. For a shell-input
+    tool other than ``Bash``, when neither pass decides, the rules both passes left unchecked are
+    raised together, unless the own pass hit the input size limit, which is raised instead.
     """
     if terminal_action is not None:
         return CommandRuleMatch(
@@ -1262,6 +1298,63 @@ def _evaluate_command_rules(
         if deadline is not None
         else (time.monotonic() + RULE_EVALUATION_BUDGET_SECONDS)
     )
+    command = shell_command_text(tool_name, tool_input)
+    if command is None:
+        return _evaluate_rules(tool_name, tool_input, rules, match_timeout, deadline, engine)
+    own_error: TimeoutError | RuleEvaluationLimitError | None = None
+    try:
+        own = _evaluate_rules(tool_name, tool_input, rules, match_timeout, deadline, engine)
+    except (TimeoutError, RuleEvaluationLimitError) as error:
+        own, own_error = None, error
+    restriction, bash_unchecked = _bash_restriction(command, rules, match_timeout, deadline, engine)
+    if restriction is not None and (own is None or ACTION_SEVERITY[restriction.action] < ACTION_SEVERITY[own.action]):
+        return restriction
+    if isinstance(own_error, RulesLeftUnchecked) and bash_unchecked is not None:
+        raise RulesLeftUnchecked([*own_error.unchecked, *bash_unchecked.unchecked]) from bash_unchecked
+    if own_error is not None:
+        raise own_error
+    if own is None and bash_unchecked is not None:
+        raise bash_unchecked
+    return own
+
+
+def _bash_restriction(
+    command: str,
+    rules: Sequence[EvaluableCommandRule],
+    match_timeout: float | None,
+    deadline: float,
+    engine: RegexEngineName,
+) -> tuple[CommandRuleMatch | None, RulesLeftUnchecked | None]:
+    """The deny or human-review decision the rules make about ``command`` run as ``Bash``, and the rules left unchecked.
+
+    The first item is ``None`` when the ``Bash`` pass reached no deny or
+    human-review decision. The second carries the pass's unchecked rules when it
+    raised :class:`RulesLeftUnchecked` under the native engine, so the caller can
+    report them if nothing else decides. Under ``mrab`` it is always ``None``: an
+    unchecked deny or human-review rule escalates instead of raising, so the rules
+    such a report would carry are allow and triage rules, which cannot restrict
+    the call and must not cost it its own pass's outcome.
+    """
+    try:
+        match = _evaluate_rules("Bash", {"command": command}, rules, match_timeout, deadline, engine)
+    except RulesLeftUnchecked as unchecked:
+        return None, None if _unchecked_rules_escalate(engine) else unchecked
+    except (TimeoutError, RuleEvaluationLimitError):
+        return None, None
+    if match is None or match.action not in (RuleAction.DENY, RuleAction.ESCALATE_HUMAN):
+        return None, None
+    return match, None
+
+
+def _evaluate_rules(
+    tool_name: str,
+    tool_input: ToolInput,
+    rules: Sequence[EvaluableCommandRule],
+    match_timeout: float | None,
+    deadline: float,
+    engine: RegexEngineName,
+) -> CommandRuleMatch | None:
+    """:func:`evaluate_command_rules` for one call's own tool name, with no terminal action and a set deadline."""
     command_str = extract_command_string(tool_name, tool_input)
     if not command_str:
         return None

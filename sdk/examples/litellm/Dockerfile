@@ -14,6 +14,13 @@ RUN uv export --directory /build/sdk/examples/litellm --frozen --no-dev --no-emi
     && uv pip install --system --require-hashes --no-deps -r /tmp/requirements.lock.txt \
     && uv pip install --system --no-deps /build/sdk /build/sdk/examples/litellm \
     && uv pip check --system
-RUN python -c 'from importlib.util import find_spec; from pathlib import Path; import subprocess; spec = find_spec("litellm"); subprocess.run(["prisma", "generate", "--schema", str(Path(spec.origin).parent / "proxy/schema.prisma")], check=True)'
-ENV DISABLE_SCHEMA_UPDATE=true PYTHONDONTWRITEBYTECODE=1 GITHUB_COPILOT_TOKEN_DIR=/tmp/github-copilot
+# Generate and cache Prisma as part of the image. The generated client embeds
+# the engine path, so both build and runtime must use a shared non-root path.
+ENV PRISMA_BINARY_CACHE_DIR=/opt/prisma/binaries PRISMA_NODEENV_CACHE_DIR=/opt/prisma/nodeenv
+RUN python -c 'from importlib.util import find_spec; from pathlib import Path; import subprocess; spec = find_spec("litellm"); subprocess.run(["prisma", "generate", "--schema", str(Path(spec.origin).parent / "proxy/schema.prisma")], check=True)' \
+    && chmod -R a+rX /opt/prisma \
+    && groupadd --gid 1000 watcher \
+    && useradd --uid 1000 --gid 1000 --no-create-home --home-dir /tmp watcher
+ENV DISABLE_SCHEMA_UPDATE=true PYTHONDONTWRITEBYTECODE=1 GITHUB_COPILOT_TOKEN_DIR=/tmp/github-copilot HOME=/tmp
+USER 1000:1000
 CMD ["uvicorn", "watcher_litellm.copilot:app", "--host", "0.0.0.0", "--port", "4000", "--workers", "1"]

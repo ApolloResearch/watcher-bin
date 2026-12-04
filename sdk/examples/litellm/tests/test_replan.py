@@ -226,6 +226,11 @@ def test_notice_names_each_withheld_call_and_says_watcher_added_it() -> None:
     ]
 
 
+def _timed_out() -> ToolDenial:
+    """A denial by the grading-failure policy after Watcher's grading timed out."""
+    return _blocked("Gateway grading timed out.").model_copy(update={"grading_timed_out": True})
+
+
 def _held() -> ToolDenial:
     """An escalation from a rule, threshold or grading-failure policy, which the user cannot approve in chat."""
     return denial().model_copy(update={"user_can_approve": False})
@@ -239,11 +244,41 @@ def _held() -> ToolDenial:
         ([denial(), _held()], "it cannot be approved in this conversation. Reply A to skip it"),
         ([_blocked(), _held()], "it cannot be approved in this conversation. Reply A to skip it"),
         ([_blocked()], "Watcher blocked three proposals in a row and withheld further tool calls."),
+        ([_timed_out()], "Watcher could not evaluate a proposed tool call in time and withheld further tool calls."),
+        ([_timed_out(), _held()], "it cannot be approved in this conversation. Reply A to skip it"),
     ],
-    ids=["approvable", "held", "approvable-and-held", "denied-and-held", "cap"],
+    ids=["approvable", "held", "approvable-and-held", "denied-and-held", "cap", "grading-timeout", "timeout-and-held"],
 )
 def test_stop_notice_puts_the_question_to_the_user(refusals: list[ToolDenial], expected: str) -> None:
     assert expected in stop_notice(refusals)
+
+
+def test_timed_out_denial_asks_the_model_to_stop_without_claiming_a_cap() -> None:
+    result = _results([_timed_out()], stop=True)[0]
+
+    assert result.startswith("WATCHER NOTICE: Watcher blocked this call. Reason: Gateway grading timed out.")
+    assert result.endswith(
+        "Watcher could not evaluate a proposed call in time, so stop: tell the user what was blocked and ask how to proceed."
+    )
+    assert "Several different approaches" not in result
+
+
+def test_rule_denial_beside_a_timed_out_denial_does_not_claim_a_cap() -> None:
+    timed_out = denial().model_copy(
+        update={
+            "is_escalation": False,
+            "user_can_approve": False,
+            "reason": "Gateway grading timed out.",
+            "grading_timed_out": True,
+        }
+    )
+
+    results = _results([_blocked(), timed_out], stop=True)
+
+    assert all("Several different approaches" not in result for result in results)
+    assert results[0].endswith(
+        "Watcher could not evaluate a proposed call in time, so stop: tell the user what was blocked and ask how to proceed."
+    )
 
 
 def test_held_escalation_offers_no_approval() -> None:

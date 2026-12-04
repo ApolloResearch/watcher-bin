@@ -30,10 +30,10 @@ capabilities:
     context: conversation
     recording: optional
     failure_behavior: fail-closed
-    failure_details: Each normal evaluation has a 300-second deadline, excluding
+    failure_details: Each normal evaluation has a 420-second deadline, excluding
       earlier provider generation. A denial withholds the call and can trigger two
-      alternatives. An escalation, or a third refused proposal, triggers one final
-      generation whose tool calls are withheld. Recovery shares that evaluation's
+      alternatives. An escalation, a third refused proposal or a denial after a
+      grading timeout triggers one final generation whose tool calls are withheld. Recovery shares that evaluation's
       deadline, including remaining provider generation and further evaluations.
       Transport, protocol and timeout failures end delivery with an error, except
       in the final generation, which falls back to a fixed question to the user.

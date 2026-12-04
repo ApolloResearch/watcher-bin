@@ -236,11 +236,6 @@ from .copilot_hook_request_settings_overrides_type_1 import (
 )
 from .copilot_trajectory import CopilotTrajectory
 from .copilot_trajectory_metadata_type_0 import CopilotTrajectoryMetadataType0
-from .create_grader_request import CreateGraderRequest
-from .create_grader_request_reasoning_effort_type_0 import (
-    CreateGraderRequestReasoningEffortType0,
-)
-from .create_grader_request_scores import CreateGraderRequestScores
 from .create_session_content_access_request import CreateSessionContentAccessRequest
 from .decided_by import DecidedBy
 from .decision_source import DecisionSource
@@ -738,9 +733,6 @@ __all__ = (
     "CopilotHookRequestSettingsOverridesType1",
     "CopilotTrajectory",
     "CopilotTrajectoryMetadataType0",
-    "CreateGraderRequest",
-    "CreateGraderRequestReasoningEffortType0",
-    "CreateGraderRequestScores",
     "CreateSessionContentAccessRequest",
     "DecidedBy",
     "DecisionSource",

@@ -18,6 +18,8 @@ from fastapi import FastAPI, Request
 from fastapi.responses import JSONResponse, StreamingResponse
 from pydantic import BaseModel, ConfigDict, Field
 
+from watcher_sdk.client import _HOOK_REQUEST_TIMEOUT_SECONDS
+
 API = Literal["messages", "chat_completions", "responses"]
 
 
@@ -379,7 +381,8 @@ def watcher_app(holder: ScenarioHolder) -> FastAPI:
             if state.auto_allow:
                 await asyncio.sleep(state.auto_allow_delay)
                 grade.release.set()
-            async with asyncio.timeout(330):
+            # Let the callback's deadline expire before the fixture stops waiting.
+            async with asyncio.timeout(_HOOK_REQUEST_TIMEOUT_SECONDS + 30):
                 while not grade.release.is_set():
                     if await request.is_disconnected():
                         grade.disconnected.set()

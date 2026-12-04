@@ -52,8 +52,8 @@ def sync_detailed(
 
      Return the org's monitor customization (empty instructions when never set).
 
-    This is the whole customization surface an admin sees for the monitors:
-    their own text plus each monitor's description (from GET /v1/monitors).
+    Either ``org:monitor-customization:read`` or ``org:settings:read`` grants
+    access to the text. Update metadata requires ``org:settings:read``.
 
     Raises:
         errors.UnexpectedStatus: If the server returns an undocumented status code and Client.raise_on_unexpected_status is True.
@@ -80,8 +80,8 @@ def sync(
 
      Return the org's monitor customization (empty instructions when never set).
 
-    This is the whole customization surface an admin sees for the monitors:
-    their own text plus each monitor's description (from GET /v1/monitors).
+    Either ``org:monitor-customization:read`` or ``org:settings:read`` grants
+    access to the text. Update metadata requires ``org:settings:read``.
 
     Raises:
         errors.UnexpectedStatus: If the server returns an undocumented status code and Client.raise_on_unexpected_status is True.
@@ -104,8 +104,8 @@ async def asyncio_detailed(
 
      Return the org's monitor customization (empty instructions when never set).
 
-    This is the whole customization surface an admin sees for the monitors:
-    their own text plus each monitor's description (from GET /v1/monitors).
+    Either ``org:monitor-customization:read`` or ``org:settings:read`` grants
+    access to the text. Update metadata requires ``org:settings:read``.
 
     Raises:
         errors.UnexpectedStatus: If the server returns an undocumented status code and Client.raise_on_unexpected_status is True.
@@ -130,8 +130,8 @@ async def asyncio(
 
      Return the org's monitor customization (empty instructions when never set).
 
-    This is the whole customization surface an admin sees for the monitors:
-    their own text plus each monitor's description (from GET /v1/monitors).
+    Either ``org:monitor-customization:read`` or ``org:settings:read`` grants
+    access to the text. Update metadata requires ``org:settings:read``.
 
     Raises:
         errors.UnexpectedStatus: If the server returns an undocumented status code and Client.raise_on_unexpected_status is True.

@@ -34,6 +34,7 @@ _CONTINUE = (
     "so you do not need permission to try a different approach."
 )
 _STOP_AFTER_CAP = "Several different approaches have now been blocked, so stop: tell the user what was blocked and ask how to proceed."
+_STOP_AFTER_TIMEOUT = "Watcher could not evaluate a proposed call in time, so stop: tell the user what was blocked and ask how to proceed."
 _ASK_APPROVAL = (
     "The user can approve it: stop and ask the user whether to allow it, with labelled options, "
     "for example: A. allow this call, B. skip it, C. do something else."
@@ -82,6 +83,10 @@ class ToolDenial(ToolCall):
     # grading-failure policy decides again without it, so offering "allow"
     # there would escalate the same call in a loop.
     user_can_approve: bool = False
+    # Whether Watcher's grading timed out and its grading-failure policy denied
+    # the call. Evaluating an alternative would likely time out too and use up
+    # the rest of the evaluation deadline, so recovery asks the user instead.
+    grading_timed_out: bool = False
 
 
 class _LocalShellAction(BaseModel):
@@ -285,6 +290,11 @@ def stop_notice(denials: list[ToolDenial]) -> str:
             "escalated call for a person's review, and it cannot be approved in this conversation. Reply A to skip "
             "it, B to do something else, or C to ask an administrator to change the policy."
         )
+    if any(denial.grading_timed_out for denial in denials):
+        return (
+            f"WATCHER NOTICE {_ADDED_BY_WATCHER}: Watcher could not evaluate a proposed tool call in time and "
+            "withheld further tool calls. None of the blocked calls ran. How would you like to proceed?"
+        )
     return (
         f"WATCHER NOTICE {_ADDED_BY_WATCHER}: Watcher blocked three proposals in a row and withheld further tool "
         "calls. None of the blocked calls ran. How would you like to proceed?"
@@ -298,6 +308,7 @@ def _tool_result(
     *,
     stop: bool,
     escalated: bool,
+    timed_out: bool,
     approvable: bool,
 ) -> str:
     """Explain the call's actual delivery state without inventing a client execution result.
@@ -305,9 +316,11 @@ def _tool_result(
     A refused call's result tells the model what to do next: keep working by
     another approach, or, on the final generation, stop and ask the user. On
     that final generation an escalation alone carries the ask, so a denied
-    sibling's result adds no instruction that could contradict it. Approval is
-    offered only when ``approvable``, meaning every escalation in the proposal
-    can be approved in the conversation, as in ``stop_notice``.
+    sibling's result adds no instruction that could contradict it. Otherwise
+    the stop instruction names why recovery ended: ``timed_out`` when any
+    denial in the proposal followed a grading timeout, else the proposal cap.
+    Approval is offered only when ``approvable``, meaning every escalation in
+    the proposal can be approved in the conversation, as in ``stop_notice``.
     """
     if call_id in released_ids:
         return _RELEASED_RESULT
@@ -327,7 +340,9 @@ def _tool_result(
     result = f"WATCHER NOTICE: Watcher blocked this call. Reason: {_reason(denial)} The call did not run."
     if not stop:
         return f"{result} {_CONTINUE}"
-    return result if escalated else f"{result} {_STOP_AFTER_CAP}"
+    if escalated:
+        return result
+    return f"{result} {_STOP_AFTER_TIMEOUT if timed_out else _STOP_AFTER_CAP}"
 
 
 def _forbid_tool_calls(api: API, request: dict[str, Any]) -> None:
@@ -362,8 +377,8 @@ def build_replan_request(
     and its already extended request; previously released receipts remain history.
 
     Without ``stop``, a denied call's result asks for another approach. With
-    ``stop`` (the callback's final generation, after an escalation or the last
-    allowed proposal), results ask the model to stop and put the decision or
+    ``stop`` (the callback's final generation, after an escalation, the last
+    allowed proposal or a grading-timeout denial), results ask the model to stop and put the decision or
     the blocked approaches to the user instead, and the request's tool choice
     becomes the API's no-call choice so the model answers in text.
 
@@ -382,10 +397,13 @@ def build_replan_request(
     pending = {call.tool_use_id: call for call in calls}
     by_id = {denial.tool_use_id: denial for denial in denials}
     escalated = any(denial.is_escalation for denial in denials)
+    timed_out = any(denial.grading_timed_out for denial in denials)
     approvable = all(denial.user_can_approve for denial in denials if denial.is_escalation)
 
     def result_text(call_id: str) -> str:
-        return _tool_result(call_id, by_id, released_ids, stop=stop, escalated=escalated, approvable=approvable)
+        return _tool_result(
+            call_id, by_id, released_ids, stop=stop, escalated=escalated, timed_out=timed_out, approvable=approvable
+        )
 
     if not by_id or len(by_id) != len(denials) or not by_id.keys() <= pending.keys():
         raise ValueError("Invalid replan denial identities")

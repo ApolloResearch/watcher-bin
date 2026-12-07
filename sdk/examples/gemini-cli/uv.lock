@@ -469,7 +469,7 @@ dev = [
 
 [[package]]
 name = "watcher-sdk"
-version = "0.63.0"
+version = "0.63.1"
 source = { directory = "../../" }
 dependencies = [
     { name = "anyio" },

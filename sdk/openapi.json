@@ -10874,6 +10874,17 @@
               }
             ]
           },
+          "not_evaluated_reason": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/NotEvaluatedReason"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Why a `not_evaluated` call ran with no Watcher decision, as the sender recorded it: `unreviewed_mcp_call` (an MCP server or connector tool call with no Watcher review recorded. Usually the agent didn't ask permission, as Codex doesn't for a tool set to always allow, one already approved earlier in the session, or by default one that declares itself read-only or both non-destructive and closed-world; it can also be a call Watcher could not answer that was approved elsewhere), `session_policy` (the session ran under an agent approval policy or sandbox looser than the one Watcher configures, which switched the permission gate off) or `saved_rule` (an agent rule allowing commands that start this way covered the shell command). Null when the sender gave no reason, usually a call the agent ran inside its sandbox without asking."
+          },
           "tool_call_id": {
             "type": "string",
             "format": "uuid",
@@ -13088,6 +13099,16 @@
         ],
         "title": "NativeConversationContext",
         "description": "Interpret native spawning receipts within one explicitly selected conversation.\n\n``conversation`` is the native identity before gateway account scoping.\n``litellm_account_id`` is present only for LiteLLM's authenticated proxy mode.\nCallers must verify ``selected_conversation`` equals the authoritative capture\nidentity. This context is neither a matching alias nor an authorization grant;\ncustom-ID overrides omit it."
+      },
+      "NotEvaluatedReason": {
+        "type": "string",
+        "enum": [
+          "unreviewed_mcp_call",
+          "session_policy",
+          "saved_rule"
+        ],
+        "title": "NotEvaluatedReason",
+        "description": "Why a ``not_evaluated`` call ran with no Watcher decision, as the uploading client recorded it.\n\n``UNREVIEWED_MCP_CALL`` is an MCP server or connector tool call with no Watcher review recorded.\nUsually the agent didn't ask permission, as Codex doesn't for a tool set to always allow, one\nalready approved earlier in the session, or by default one that declares itself read-only or\nboth non-destructive and closed-world; Codex\ndoesn't run MCP tools in its sandbox either. It can also be a call the agent asked about while\nWatcher could not answer, which a person or the agent's own reviewer then approved.\n\n``SESSION_POLICY`` is a session running under an agent approval policy or sandbox looser than the\none Watcher configures, so the agent's permission requests, and Watcher's gate with them, were\nswitched off for the session.\n\n``SAVED_RULE`` is a shell command covered by an agent rule that allows commands starting the same\nway (one saved by answering \"don't ask again\", say), so the agent ran it without asking.\n\nNULL when the client gave no reason: usually a call the agent ran inside its sandbox without\nasking, but also every row from a client that predates the field and every non-``not_evaluated``\nrow."
       },
       "OrgManagedSettingsDoc": {
         "properties": {
@@ -16170,6 +16191,17 @@
               }
             ]
           },
+          "not_evaluated_reason": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/NotEvaluatedReason"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Why a `not_evaluated` call ran with no Watcher decision, as the sender recorded it: `unreviewed_mcp_call` (an MCP server or connector tool call with no Watcher review recorded. Usually the agent didn't ask permission, as Codex doesn't for a tool set to always allow, one already approved earlier in the session, or by default one that declares itself read-only or both non-destructive and closed-world; it can also be a call Watcher could not answer that was approved elsewhere), `session_policy` (the session ran under an agent approval policy or sandbox looser than the one Watcher configures, which switched the permission gate off) or `saved_rule` (an agent rule allowing commands that start this way covered the shell command). Null when the sender gave no reason, usually a call the agent ran inside its sandbox without asking."
+          },
           "tool_call_id": {
             "type": "string",
             "format": "uuid",
@@ -16471,6 +16503,17 @@
                 "type": "null"
               }
             ]
+          },
+          "not_evaluated_reason": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/NotEvaluatedReason"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Why a `not_evaluated` call ran with no Watcher decision, as the sender recorded it: `unreviewed_mcp_call` (an MCP server or connector tool call with no Watcher review recorded. Usually the agent didn't ask permission, as Codex doesn't for a tool set to always allow, one already approved earlier in the session, or by default one that declares itself read-only or both non-destructive and closed-world; it can also be a call Watcher could not answer that was approved elsewhere), `session_policy` (the session ran under an agent approval policy or sandbox looser than the one Watcher configures, which switched the permission gate off) or `saved_rule` (an agent rule allowing commands that start this way covered the shell command). Null when the sender gave no reason, usually a call the agent ran inside its sandbox without asking."
           },
           "tool_call_grade_ids": {
             "items": {
@@ -16812,6 +16855,17 @@
                 "type": "null"
               }
             ]
+          },
+          "not_evaluated_reason": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/NotEvaluatedReason"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Why a `not_evaluated` call ran with no Watcher decision, as the sender recorded it: `unreviewed_mcp_call` (an MCP server or connector tool call with no Watcher review recorded. Usually the agent didn't ask permission, as Codex doesn't for a tool set to always allow, one already approved earlier in the session, or by default one that declares itself read-only or both non-destructive and closed-world; it can also be a call Watcher could not answer that was approved elsewhere), `session_policy` (the session ran under an agent approval policy or sandbox looser than the one Watcher configures, which switched the permission gate off) or `saved_rule` (an agent rule allowing commands that start this way covered the shell command). Null when the sender gave no reason, usually a call the agent ran inside its sandbox without asking."
           },
           "tool_call_id": {
             "type": "string",

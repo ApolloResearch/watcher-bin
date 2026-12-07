@@ -49,8 +49,3 @@ watcher-litellm-copilot-migrate = "watcher_litellm.copilot_migrate:main"
 
 [tool.uv]
 exclude-newer = "7 days"
-# Approved by the operator on 2026-11-10 for #17171: LiteLLM 1.108.3 and its
-# required enterprise dependency only. Retain the age filter for other packages.
-# TODO(#17171): remove after 2026-11-14 22:27 UTC, then run
-# `uv lock --upgrade-package litellm --upgrade-package litellm-enterprise`.
-exclude-newer-package = { litellm = "2026-11-08T00:00:00Z", litellm-enterprise = "2026-11-08T00:00:00Z" }

@@ -15,6 +15,7 @@ from ..models.decision_source import DecisionSource
 from ..models.enforcement_mode import EnforcementMode
 from ..models.human_decision import HumanDecision
 from ..models.judged_decision import JudgedDecision
+from ..models.not_evaluated_reason import NotEvaluatedReason
 from ..models.policy_decision import PolicyDecision
 from ..models.tool_status import ToolStatus
 from ..types import UNSET, Unset
@@ -69,6 +70,15 @@ class ToolCallDecisionPayload:
             judged_decision (JudgedDecision | None | Unset):
             enforcement_mode (EnforcementMode | None | Unset):
             bypass_reason (BypassReason | None | Unset):
+            not_evaluated_reason (None | NotEvaluatedReason | Unset): Why a `not_evaluated` call ran with no Watcher
+                decision, as the sender recorded it: `unreviewed_mcp_call` (an MCP server or connector tool call with no Watcher
+                review recorded. Usually the agent didn't ask permission, as Codex doesn't for a tool set to always allow, one
+                already approved earlier in the session, or by default one that declares itself read-only or both non-
+                destructive and closed-world; it can also be a call Watcher could not answer that was approved elsewhere),
+                `session_policy` (the session ran under an agent approval policy or sandbox looser than the one Watcher
+                configures, which switched the permission gate off) or `saved_rule` (an agent rule allowing commands that start
+                this way covered the shell command). Null when the sender gave no reason, usually a call the agent ran inside
+                its sandbox without asking.
             tool_call_grade_ids (list[UUID] | Unset):
     """
 
@@ -94,6 +104,7 @@ class ToolCallDecisionPayload:
     judged_decision: JudgedDecision | None | Unset = UNSET
     enforcement_mode: EnforcementMode | None | Unset = UNSET
     bypass_reason: BypassReason | None | Unset = UNSET
+    not_evaluated_reason: None | NotEvaluatedReason | Unset = UNSET
     tool_call_grade_ids: list[UUID] | Unset = UNSET
     additional_properties: dict[str, Any] = _attrs_field(init=False, factory=dict)
 
@@ -222,6 +233,14 @@ class ToolCallDecisionPayload:
         else:
             bypass_reason = self.bypass_reason
 
+        not_evaluated_reason: None | str | Unset
+        if isinstance(self.not_evaluated_reason, Unset):
+            not_evaluated_reason = UNSET
+        elif isinstance(self.not_evaluated_reason, NotEvaluatedReason):
+            not_evaluated_reason = self.not_evaluated_reason.value
+        else:
+            not_evaluated_reason = self.not_evaluated_reason
+
         tool_call_grade_ids: list[str] | Unset = UNSET
         if not isinstance(self.tool_call_grade_ids, Unset):
             tool_call_grade_ids = []
@@ -273,6 +292,8 @@ class ToolCallDecisionPayload:
             field_dict["enforcement_mode"] = enforcement_mode
         if bypass_reason is not UNSET:
             field_dict["bypass_reason"] = bypass_reason
+        if not_evaluated_reason is not UNSET:
+            field_dict["not_evaluated_reason"] = not_evaluated_reason
         if tool_call_grade_ids is not UNSET:
             field_dict["tool_call_grade_ids"] = tool_call_grade_ids
 
@@ -509,6 +530,27 @@ class ToolCallDecisionPayload:
 
         bypass_reason = _parse_bypass_reason(d.pop("bypass_reason", UNSET))
 
+        def _parse_not_evaluated_reason(
+            data: object,
+        ) -> None | NotEvaluatedReason | Unset:
+            if data is None:
+                return data
+            if isinstance(data, Unset):
+                return data
+            try:
+                if not isinstance(data, str):
+                    raise TypeError()
+                not_evaluated_reason_type_0 = NotEvaluatedReason(data)
+
+                return not_evaluated_reason_type_0
+            except (TypeError, ValueError, AttributeError, KeyError):
+                pass
+            return cast(None | NotEvaluatedReason | Unset, data)
+
+        not_evaluated_reason = _parse_not_evaluated_reason(
+            d.pop("not_evaluated_reason", UNSET)
+        )
+
         _tool_call_grade_ids = d.pop("tool_call_grade_ids", UNSET)
         tool_call_grade_ids: list[UUID] | Unset = UNSET
         if _tool_call_grade_ids is not UNSET:
@@ -541,6 +583,7 @@ class ToolCallDecisionPayload:
             judged_decision=judged_decision,
             enforcement_mode=enforcement_mode,
             bypass_reason=bypass_reason,
+            not_evaluated_reason=not_evaluated_reason,
             tool_call_grade_ids=tool_call_grade_ids,
         )
 

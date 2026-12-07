@@ -41,7 +41,7 @@ import re
 import shlex
 import threading
 import time
-from collections.abc import Iterable, Mapping, Sequence
+from collections.abc import Callable, Iterable, Mapping, Sequence
 from contextlib import AbstractContextManager, nullcontext
 from enum import StrEnum
 from types import ModuleType
@@ -452,22 +452,28 @@ def split_compound_command(cmd: str) -> list[str]:
     return [segment.strip() for segment in segments if segment.strip()]
 
 
-# A `cd` whose target we can't prove stays inside the project tree makes later
-# relative-path rules untrustworthy — e.g. `cd /etc` then `cat passwd` reads
-# /etc/passwd while still matching the read-only allow rule, bypassing the
-# "Read outside project tree" triage. Only a plain relative path with no `..`
-# escape (and no `~`/`/` absolute-or-home, `-` previous-dir, `$`/quotes/spaces
-# variable-or-expansion) is treated as in-project; anything else makes the whole
-# command fall through to the grader instead of auto-allowing.
+# A `cd` to an out-of-project directory makes later relative-path rules
+# untrustworthy — e.g. `cd /etc` then `cat passwd` reads /etc/passwd while still
+# matching the read-only allow rule, bypassing the "Read outside project tree"
+# triage. The check is lexical, on the target's spelling: only a plain relative
+# path with no `..` escape (and no `~`/`/` absolute-or-home, `-` previous-dir,
+# `$`/double quotes/spaces variable-or-expansion) keeps allow rules in play;
+# anything else makes the whole command fall through to the grader instead of
+# auto-allowing. A path wholly in single quotes is checked as the same path
+# unquoted, because the shell expands nothing inside single quotes; Claude
+# Code's Code Mode runs a command in a subdirectory as `cd '<dir>' && <command>`.
 _CD_SEGMENT = re.compile(r"cd(?:\s+(?P<arg>.*))?$")
 _SAFE_RELATIVE_PATH = re.compile(r"(?:\./)?[\w.][\w./-]*")
+_SINGLE_QUOTED = re.compile(r"'(?P<inner>[^']*)'")
 
 
 def cd_is_unsafe(segment: str) -> bool:
     """Whether a Bash segment changes to an unknown or out-of-project directory.
 
     Directory stacks and wrapped directory changes need shell state the rule
-    evaluator does not have. Only a plain relative ``cd`` can use allow rules.
+    evaluator does not have. Only a plain relative ``cd`` can use allow rules,
+    with its target written bare (``cd src``) or wholly in single quotes
+    (``cd 'src'``); the quoted target must pass the same checks as a bare one.
     """
     try:
         words = shlex.split(segment)
@@ -489,8 +495,11 @@ def cd_is_unsafe(segment: str) -> bool:
     arg = (match.group("arg") or "").strip()
     if not arg:
         return True  # bare `cd` → $HOME, outside the project
+    quoted = _SINGLE_QUOTED.fullmatch(arg)
+    if quoted is not None:
+        arg = quoted.group("inner")
     if _SAFE_RELATIVE_PATH.fullmatch(arg) is None:
-        return True  # absolute, ~, -, $VAR, quoted, multi-token, …
+        return True  # absolute, ~, -, $VAR, double-quoted, multi-token, empty, …
     return ".." in arg.split("/")  # no parent-dir escape
 
 
@@ -639,11 +648,41 @@ def _pattern_matches(pattern: _CompiledPattern, segment: str, match_timeout: flo
 _PATH_ARGUMENT_TOOLS = frozenset({"Edit", "Write"})
 
 
-def _remaining_time(deadline: float) -> float:
-    remaining = deadline - time.monotonic()
-    if remaining <= 0:
-        raise TimeoutError("command-rule evaluation passed its deadline")
-    return remaining
+class _Deadline(BaseModel):
+    """When one evaluation has to stop, with the clock that instant is a reading of.
+
+    ``clock`` is ``None`` for ``time.monotonic``, looked up at each reading, so that a test can replace this
+    module's ``time``. A CPU clock stands still while the process waits, so its readings compare only with each
+    other: the deadline carries its clock so that nothing reads it on another.
+    """
+
+    model_config = ConfigDict(arbitrary_types_allowed=True, frozen=True)
+
+    at: float
+    clock: SkipValidation[Callable[[], float] | None]
+
+    def remaining(self) -> float:
+        """The seconds left on the deadline's clock; raises ``TimeoutError`` when none are."""
+        remaining = self.at - _clock_reading(self.clock)
+        if remaining <= 0:
+            raise TimeoutError("command-rule evaluation passed its deadline")
+        return remaining
+
+    def has_passed(self) -> bool:
+        return _clock_reading(self.clock) >= self.at
+
+
+def _clock_reading(clock: Callable[[], float] | None) -> float:
+    return time.monotonic() if clock is None else clock()
+
+
+def _evaluation_deadline(caller_deadline: float | None, clock: Callable[[], float] | None) -> _Deadline:
+    """The deadline of an evaluation that starts now: the evaluator's own budget, or the caller's if that is sooner.
+
+    ``caller_deadline`` is a reading of ``clock``, or ``None`` when the caller has none.
+    """
+    own = _clock_reading(clock) + RULE_EVALUATION_BUDGET_SECONDS
+    return _Deadline(at=own if caller_deadline is None else min(caller_deadline, own), clock=clock)
 
 
 class _CompiledRule(BaseModel):
@@ -973,7 +1012,7 @@ def _prepare_rule_patterns(patterns: list[str]) -> int:
 def _valid_rules(
     rules: Sequence[EvaluableCommandRule],
     tool_names: set[str],
-    deadline: float,
+    deadline: _Deadline,
     engine: RegexEngineName,
     unchecked: _UncheckedRules,
 ) -> list[_CompiledRule]:
@@ -984,7 +1023,7 @@ def _valid_rules(
     valid: list[_CompiledRule] = []
     has_invalid_rule = False
     for rule in rules:
-        remaining = _remaining_time(deadline)
+        remaining = deadline.remaining()
         if rule.action == RuleAction.OFF or not any(fnmatch.fnmatchcase(name, rule.tool_name) for name in tool_names):
             continue
         if rule.action not in ACTION_SEVERITY:
@@ -1023,13 +1062,16 @@ def match_segment(
     rules: Sequence[EvaluableCommandRule],
     match_timeout: float | None = None,
     deadline: float | None = None,
+    *,
+    clock: Callable[[], float] | None = None,
 ) -> EvaluableCommandRule | None:
     """The first rule (in the given order) matching one command segment.
 
     ``rules`` must already be in evaluation order (ascending priority); a rule's
     ``tool_name`` is an fnmatch glob, its ``pattern`` an unanchored
     case-insensitive regex. ``match_timeout`` bounds each pattern search (see
-    `_pattern_matches`); ``deadline`` (a ``time.monotonic()`` instant) bounds
+    `_pattern_matches`); ``deadline`` (a reading of ``clock``, which defaults to
+    ``time.monotonic``: see :func:`evaluate_command_rules`) bounds
     the whole evaluation across rules and segments — it is checked before every
     search and also caps that search's timeout, so a call with many segments
     and many near-ceiling patterns stops at the deadline rather than at
@@ -1040,15 +1082,11 @@ def match_segment(
     """
     if len(segment) > MAX_COMMAND_LENGTH and is_shell_input(tool_name, segment):
         raise RuleEvaluationLimitError("command exceeds the rule input limit")
-    deadline = (
-        min(deadline, time.monotonic() + RULE_EVALUATION_BUDGET_SECONDS)
-        if deadline is not None
-        else (time.monotonic() + RULE_EVALUATION_BUDGET_SECONDS)
-    )
+    stop_at = _evaluation_deadline(deadline, clock)
     # mrab mode leaves no pattern unchecked, so the list stays empty.
-    compiled_rules = _valid_rules(rules, {tool_name}, deadline, "mrab", _UncheckedRules())
+    compiled_rules = _valid_rules(rules, {tool_name}, stop_at, "mrab", _UncheckedRules())
     return _match_segment(
-        segment, tool_name, compiled_rules, match_timeout, deadline, normalize_shell=True, engine="mrab"
+        segment, tool_name, compiled_rules, match_timeout, stop_at, normalize_shell=True, engine="mrab"
     )
 
 
@@ -1062,7 +1100,7 @@ def _match_segment(
     tool_name: str,
     rules: Sequence[_CompiledRule],
     match_timeout: float | None,
-    deadline: float,
+    deadline: _Deadline,
     *,
     normalize_shell: bool,
     engine: RegexEngineName,
@@ -1117,7 +1155,7 @@ def _match_segment(
         rule = entry.rule
         for candidate in restriction_candidates if rule.action in ESCALATION_ACTIONS else candidates:
             try:
-                timeout = _engine_time_limit(engine, ceiling, _remaining_time(deadline))
+                timeout = _engine_time_limit(engine, ceiling, deadline.remaining())
             except TimeoutError:
                 if unchecked is None:
                     raise
@@ -1227,6 +1265,7 @@ def evaluate_command_rules(
     deadline: float | None = None,
     *,
     engine: RegexEngineName = "mrab",
+    clock: Callable[[], float] | None = None,
 ) -> CommandRuleMatch | None:
     """The effective command-rule decision for one tool call, or ``None`` to grade.
 
@@ -1243,7 +1282,16 @@ def evaluate_command_rules(
 
     ``match_timeout`` bounds every org-pattern search and ``deadline`` the
     evaluation as a whole (see `match_segment`). Both have finite defaults on
-    client and server; callers can supply tighter budgets. A search that does
+    client and server; callers can supply tighter budgets. ``clock`` is the
+    function the evaluation's deadline is read on, ``time.monotonic`` unless
+    given, and ``deadline`` has to be a reading of the same clock. A caller
+    that the machine can stall, and that has no wall-clock deadline to meet,
+    passes a CPU clock such as ``time.process_time``: only the time its
+    process runs then counts. The ceiling on one search is timed by the regex
+    engine on its own clock, and ``clock`` only caps it by the time left.
+    ``clock`` is meant for ``mrab`` mode: with ``rust`` the cap on each
+    compile and search takes the time left to be wall-clock time
+    (``_engine_time_limit``). A search that does
     not finish leaves its rule unchecked for that input, and evaluation goes on
     with the other segments, the full command and the redirect targets, so one
     slow segment cannot hide a later one. A deny or human-review match found
@@ -1282,7 +1330,9 @@ def evaluate_command_rules(
             pattern=TERMINAL_THRESHOLD_PATTERN,
         )
     with _subject_scope(engine):
-        return _evaluate_command_rules(tool_name, tool_input, rules, match_timeout, deadline, engine)
+        return _evaluate_command_rules(
+            tool_name, tool_input, rules, match_timeout, _evaluation_deadline(deadline, clock), engine
+        )
 
 
 def _evaluate_command_rules(
@@ -1290,14 +1340,9 @@ def _evaluate_command_rules(
     tool_input: ToolInput,
     rules: Sequence[EvaluableCommandRule],
     match_timeout: float | None,
-    deadline: float | None,
+    deadline: _Deadline,
     engine: RegexEngineName,
 ) -> CommandRuleMatch | None:
-    deadline = (
-        min(deadline, time.monotonic() + RULE_EVALUATION_BUDGET_SECONDS)
-        if deadline is not None
-        else (time.monotonic() + RULE_EVALUATION_BUDGET_SECONDS)
-    )
     command = shell_command_text(tool_name, tool_input)
     if command is None:
         return _evaluate_rules(tool_name, tool_input, rules, match_timeout, deadline, engine)
@@ -1322,7 +1367,7 @@ def _bash_restriction(
     command: str,
     rules: Sequence[EvaluableCommandRule],
     match_timeout: float | None,
-    deadline: float,
+    deadline: _Deadline,
     engine: RegexEngineName,
 ) -> tuple[CommandRuleMatch | None, RulesLeftUnchecked | None]:
     """The deny or human-review decision the rules make about ``command`` run as ``Bash``, and the rules left unchecked.
@@ -1351,7 +1396,7 @@ def _evaluate_rules(
     tool_input: ToolInput,
     rules: Sequence[EvaluableCommandRule],
     match_timeout: float | None,
-    deadline: float,
+    deadline: _Deadline,
     engine: RegexEngineName,
 ) -> CommandRuleMatch | None:
     """:func:`evaluate_command_rules` for one call's own tool name, with no terminal action and a set deadline."""
@@ -1409,7 +1454,7 @@ def _evaluate_rules(
     order = {id(rule): position for position, rule in enumerate(rules)}
     budget_spent = False
     for segment in segments:
-        if time.monotonic() >= deadline:
+        if deadline.has_passed():
             budget_spent = True
             break
         if segment not in segment_matches:
@@ -1453,7 +1498,7 @@ def _evaluate_rules(
             if full_match.action == RuleAction.DENY:
                 denies.append((full_match, _behind_unchecked_exception(full_match, tool_name, unchecked, order)))
         for dest in extract_redirect_destinations(command_str):
-            if time.monotonic() >= deadline:
+            if deadline.has_passed():
                 budget_spent = True
                 break
             redirect_match = _match_segment(

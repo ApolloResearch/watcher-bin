@@ -17,7 +17,7 @@ dependencies = [
 ]
 
 [dependency-groups]
-dev = ["anthropic>=0.70,<1", "pytest==9.1.1", "pytest-asyncio==1.4.0", "pytest-cov>=6,<8", "pyyaml==6.0.3", "testcontainers[postgres]>=4.14.1,<5"]
+dev = ["anthropic>=0.70,<1", "pytest==9.2.0", "pytest-asyncio==1.5.0", "pytest-cov>=6,<8", "pyyaml==6.0.4", "testcontainers[postgres]>=4.14.1,<5"]
 
 [tool.hatch.build.targets.wheel]
 packages = ["src/watcher_litellm"]

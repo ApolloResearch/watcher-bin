@@ -1,4 +1,4 @@
-FROM python:3.12.13-slim-bookworm
+FROM python:3.12.16-slim-bookworm
 WORKDIR /opt/fixture
 COPY requirements.lock.txt watcher_sdk-*.whl watcher_litellm_example-*.whl ./
 RUN pip install --no-cache-dir --require-hashes --no-deps -r requirements.lock.txt \

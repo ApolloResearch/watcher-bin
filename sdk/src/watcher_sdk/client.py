@@ -1059,7 +1059,10 @@ class AsyncWatcherClient:
             WatcherAPIError: 404 for missing or unauthorized sessions or a
                 missing spawning message; retry after pending uploads finish.
                 409 for conflicting details, a mismatched call, or an ancestry
-                cycle; correct the request before retrying.
+                cycle; correct the request before retrying. 500 with
+                ``code == "session_busy"`` when other writes kept a session or
+                the organization's relationship writes busy for several
+                seconds; nothing was written, so retry the same request later.
         """
         return await _agent_relationship_api.asyncio_detailed(  # pyright: ignore[reportReturnType]  # ty: ignore[invalid-return-type]
             child_session_id=UUID(child_session_id),

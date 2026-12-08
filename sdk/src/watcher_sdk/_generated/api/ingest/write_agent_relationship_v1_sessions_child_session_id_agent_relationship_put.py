@@ -89,6 +89,9 @@ def sync_detailed(
     Duplicate representations select the first inserted match. Invalid ancestry or
     conflicting established details return 409. Null details leave stored values
     unchanged; exact retries succeed even after transcript content is scrubbed.
+    When other writes keep one of the sessions (usually an upload) or the
+    organization's relationship writes busy for several seconds, the request
+    fails with 500 and code session_busy without changing anything; retry later.
 
     Args:
         child_session_id (UUID):
@@ -146,6 +149,9 @@ def sync(
     Duplicate representations select the first inserted match. Invalid ancestry or
     conflicting established details return 409. Null details leave stored values
     unchanged; exact retries succeed even after transcript content is scrubbed.
+    When other writes keep one of the sessions (usually an upload) or the
+    organization's relationship writes busy for several seconds, the request
+    fails with 500 and code session_busy without changing anything; retry later.
 
     Args:
         child_session_id (UUID):
@@ -198,6 +204,9 @@ async def asyncio_detailed(
     Duplicate representations select the first inserted match. Invalid ancestry or
     conflicting established details return 409. Null details leave stored values
     unchanged; exact retries succeed even after transcript content is scrubbed.
+    When other writes keep one of the sessions (usually an upload) or the
+    organization's relationship writes busy for several seconds, the request
+    fails with 500 and code session_busy without changing anything; retry later.
 
     Args:
         child_session_id (UUID):
@@ -253,6 +262,9 @@ async def asyncio(
     Duplicate representations select the first inserted match. Invalid ancestry or
     conflicting established details return 409. Null details leave stored values
     unchanged; exact retries succeed even after transcript content is scrubbed.
+    When other writes keep one of the sessions (usually an upload) or the
+    organization's relationship writes busy for several seconds, the request
+    fails with 500 and code session_busy without changing anything; retry later.
 
     Args:
         child_session_id (UUID):

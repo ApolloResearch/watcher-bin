@@ -2476,7 +2476,7 @@ wheels = [
 
 [[package]]
 name = "watcher-sdk"
-version = "0.63.2"
+version = "0.63.3"
 source = { directory = "../../" }
 dependencies = [
     { name = "anyio" },

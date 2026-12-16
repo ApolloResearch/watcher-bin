@@ -157,7 +157,7 @@ class ClaudeSplitIndex:
     sorted roots; 9 with a difference array over each prompt-to-witness span.
 
     The index also keeps the whole snapshot's live order. Where the snapshot
-    is known to split (a proven cut, or one whose receipt check passed), the
+    is known to split (a proven cut, or one whose exact order check passed), the
     order of the rest of the file is that order's tail (`window_order`), and a
     cut of the rest that would put an entry after it ahead of one before it in
     that order cannot keep it (`window_refutation`). Both spare exact parses on
@@ -171,7 +171,8 @@ class ClaudeSplitIndex:
         "moves_summaries",
         "holds_prompts",
         "receipts",
-        "whole_split",
+        "_check_split",
+        "_exact_splits",
         "_proven",
         "_acknowledgement_tail",
         "_order",
@@ -193,8 +194,8 @@ class ClaudeSplitIndex:
         # Answers ``incremental._claude_acknowledgement_is_safe`` already computed for this snapshot, by
         # end. Like the proofs, they hold only while ``entries`` and its entry dicts stay unchanged.
         self.receipts: dict[int, bool] = {}
-        # The exact order check for cuts of the whole snapshot, which parses it once for every cut asked.
-        self.whole_split = SplitOrderCheck(entries)
+        # A window can reuse a known order even when bookkeeping makes that cut unusable for a linear receipt.
+        self._exact_splits: dict[int, bool] = {}
         self._acknowledgement_tail: TailCompleteness | None = None
         # The whole snapshot's live order, and where each entry sits in it, for `window_order` and
         # `window_refutation`. A proven tree has unique uuids, so each uuid in the order names one entry.
@@ -215,8 +216,9 @@ class ClaudeSplitIndex:
         self._proven = proven if proven is not None else bytearray()
         # The order after any cut, shared by the planner's checks of the rest of the file and of the whole.
         self.suffix_orders = SuffixOrders(entries, self.window_order)
-        if self._order is not None:
-            self.whole_split = SplitOrderCheck(entries, self._order, suffixes=self.suffix_orders)
+        self._check_split = SplitOrderCheck(
+            entries, self._order, suffixes=self.suffix_orders if self._order is not None else None
+        )
 
     @classmethod
     def build(cls, entries: list[JsonEntry]) -> ClaudeSplitIndex:
@@ -234,9 +236,15 @@ class ClaudeSplitIndex:
         """Prove ``split_preserves_order(entries[start:], cut - start)``, for ``0 <= start < cut <= count``."""
         return self.proves(start) and self.proves(cut)
 
+    def whole_split(self, cut: int) -> bool:
+        """Check exact message order once per cut so later chunks can reuse the result."""
+        if cut not in self._exact_splits:
+            self._exact_splits[cut] = self._check_split(cut)
+        return self._exact_splits[cut]
+
     def _splits_at(self, start: int) -> bool:
-        """Whether a valid index knows the whole snapshot splits at ``start <= count``: proven, or its receipt passed."""
-        return start == 0 or bool(self._proven[start]) or self.receipts.get(start) is True
+        """Whether a proof or an exact check established the split at this window's start."""
+        return start == 0 or bool(self._proven[start]) or self._exact_splits.get(start) is True
 
     def window_order(self, start: int) -> list[str] | None:
         """``_live_branch(entries[start:]).order`` without parsing, or None when that is not known.

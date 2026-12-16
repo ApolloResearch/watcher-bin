@@ -19,7 +19,7 @@ import yaml
 from pydantic import JsonValue, TypeAdapter, ValidationError
 from yaml import YAMLError
 from yaml.constructor import ConstructorError, SafeConstructor
-from yaml.nodes import MappingNode, Node
+from yaml.nodes import MappingNode, Node, SequenceNode
 
 from watcher_sdk.settings_schema.agent_enablement import merge_agent_enablement
 from watcher_sdk.settings_schema.watcher_settings_yaml_helpers import (
@@ -60,6 +60,9 @@ if TYPE_CHECKING:
 DEFAULT_PROFILE_ID = "default"
 PROFILE_ID_PATTERN = re.compile(r"^[a-z0-9][a-z0-9_-]*$")
 _SETTINGS_TREE = TypeAdapter(dict[str, JsonValue])
+_MAX_SETTINGS_YAML_BYTES = 1_000_000
+_MAX_SETTINGS_YAML_NODES = 100_000
+_MAX_SETTINGS_YAML_DEPTH = 100
 
 type LocalSettingsScope = Literal["none", "global", "all"]
 type SettingsCacheKey = tuple[str, tuple[tuple[str, tuple[int, int] | None], ...]]
@@ -124,11 +127,51 @@ class _UniqueKeyConstructor(SafeConstructor):
 
 
 class _UniqueKeySafeLoader(_UniqueKeyConstructor, yaml.SafeLoader):
-    """Safe YAML loader that rejects duplicate keys in every mapping.
+    """Safe YAML loader that bounds expansion and rejects duplicate mapping keys.
 
     Pure Python throughout, so a parse error's message quotes the offending
     line of the document; user and admin settings files go through this one.
     """
+
+    def get_single_data(self) -> object:
+        """Check the composed YAML graph before merge keys create Python mappings."""
+        self._compose_depth = 0
+        self._composed_node_count = 0
+        node = self.get_single_node()
+        if node is None:
+            return None
+        self._node_count = 0
+        self._check_expansion(node, set(), 0)
+        return self.construct_document(node)
+
+    def compose_node(self, parent: Node | None, index: int) -> Node | None:
+        """Bound raw nodes and depth while composing, before PyYAML recurses too far."""
+        self._composed_node_count += 1
+        if self._composed_node_count > _MAX_SETTINGS_YAML_NODES or self._compose_depth > _MAX_SETTINGS_YAML_DEPTH:
+            raise YAMLError("YAML expansion limit exceeded")
+        self._compose_depth += 1
+        try:
+            return super().compose_node(parent, index)
+        finally:
+            self._compose_depth -= 1
+
+    def _check_expansion(self, node: Node, ancestors: set[int], depth: int) -> None:
+        """Count every alias reference and refuse cycles, depth, or expanded size above the limits."""
+        self._node_count += 1
+        if self._node_count > _MAX_SETTINGS_YAML_NODES or depth > _MAX_SETTINGS_YAML_DEPTH:
+            raise YAMLError("YAML expansion limit exceeded")
+        identity = id(node)
+        if identity in ancestors:
+            raise YAMLError("YAML expansion limit exceeded: recursive alias")
+        ancestors.add(identity)
+        if isinstance(node, MappingNode):
+            for key, value in node.value:
+                self._check_expansion(key, ancestors, depth + 1)
+                self._check_expansion(value, ancestors, depth + 1)
+        elif isinstance(node, SequenceNode):
+            for value in node.value:
+                self._check_expansion(value, ancestors, depth + 1)
+        ancestors.remove(identity)
 
 
 def _libyaml_unique_key_loader() -> type | None:
@@ -157,13 +200,18 @@ _PACKAGED_SETTINGS_LOADER: type = _libyaml_unique_key_loader() or _UniqueKeySafe
 
 
 def load_settings_yaml(yaml_text: str) -> object:
-    """Safely parse settings YAML while rejecting duplicate mapping keys.
+    """Parse bounded settings YAML while rejecting duplicate mapping keys.
 
     The same files are parsed again for every profile a diagnostic checks, and parsing is
     the slow part of reading settings, so each text is parsed once and every caller gets
     its own deep copy, which it may change freely. A text that fails to parse is not
     cached, so the error is raised again on the next call.
     """
+    if (
+        len(yaml_text) > _MAX_SETTINGS_YAML_BYTES
+        or len(yaml_text.encode("utf-8", "surrogatepass")) > _MAX_SETTINGS_YAML_BYTES
+    ):
+        raise YAMLError("YAML size limit exceeded")
     return deepcopy(_parse_settings_yaml(yaml_text))
 
 
@@ -1233,14 +1281,16 @@ def load_yaml_path_lenient(path: Path, source: SettingsSource, issues: list[Sett
 
 
 def _read_settings_file(path: Path) -> str:
-    """The text of the settings file ``path``, refusing anything that is not a regular file.
+    """Read a bounded settings file, refusing anything that is not a regular file.
 
     The open never waits: a named pipe at a settings path is refused at once (``O_NONBLOCK``, then
     ``fstat`` on the same descriptor), rather than blocking every reader of the settings until some
     process writes to it.
 
+    Reads one byte beyond the limit so oversized files fail before decoding or parsing.
+
     Raises:
-        OSError: When the file cannot be opened or read, or is not a regular file.
+        OSError: When the file cannot be opened or read, is too large, or is not a regular file.
         UnicodeDecodeError: When the file is not UTF-8.
     """
     fd = os.open(path, os.O_RDONLY | getattr(os, "O_NONBLOCK", 0))
@@ -1252,7 +1302,10 @@ def _read_settings_file(path: Path) -> str:
         os.close(fd)
         raise
     with handle:
-        return handle.read().decode("utf-8")
+        content = handle.read(_MAX_SETTINGS_YAML_BYTES + 1)
+        if len(content) > _MAX_SETTINGS_YAML_BYTES:
+            raise OSError(errno.EFBIG, "YAML size limit exceeded", str(path))
+        return content.decode("utf-8")
 
 
 def load_yaml_path_strict(path: Path) -> dict[str, Any]:

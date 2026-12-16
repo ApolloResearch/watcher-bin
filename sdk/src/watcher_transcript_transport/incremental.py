@@ -5,13 +5,18 @@ from __future__ import annotations
 import hashlib
 import json
 import time
-from typing import Any, Literal
+from collections import deque
+from collections.abc import Iterator, Sequence
+from functools import cached_property
+from typing import Any, Literal, TypedDict
 
 from watcher_transcript_transport.claude import (
     SplitOrderCheck,
+    TailTrimScan,
     _branch_indices_from_walk,
     _live_chain_walk,
     _unfinished_compaction,
+    is_file_prefix,
     release_parse_caches,
     trim_incomplete_tail,
 )
@@ -20,6 +25,7 @@ from watcher_transcript_transport.codex import scan_codex_call_cycles
 from watcher_transcript_transport.codex_splits import CodexScanIndex
 from watcher_transcript_transport.copilot import CopilotSplitIndex
 from watcher_transcript_transport.elision import elide_entry
+from watcher_transcript_transport.upload import matches_prefix, next_prefix_digest
 
 MAX_BODY_BYTES = 8 * 1024 * 1024
 MAX_CHUNK_ENTRIES = 512
@@ -29,6 +35,10 @@ COMPACTION_WAIT_SECONDS = 300.0
 
 class UploadTooLarge(ValueError):
     """The smallest independently parseable request exceeds the wire limit."""
+
+
+class StaleUploadCheckpoint(Exception):
+    """The capture no longer fits the receipt log. Retry with current receipts and a fresh file capture."""
 
 
 def encode(body: dict[str, Any]) -> bytes:
@@ -86,6 +96,8 @@ def matching_acknowledgements(
     acknowledgements: list[dict[str, Any]],
     format: str,
     index: ClaudeSplitIndex | CodexScanIndex | CopilotSplitIndex | None = None,
+    *,
+    resumable_hashes: list[str] | None = None,
 ) -> list[dict[str, Any]]:
     """Keep matching source prefixes whose resumed parse preserves the history.
 
@@ -94,9 +106,7 @@ def matching_acknowledgements(
     valid = [
         ack
         for ack in acknowledgements
-        if ack.get("branch_end") is None
-        and 0 < ack["end"] <= len(prefixes)
-        and prefixes[ack["end"] - 1] == ack["prefix"]
+        if ack.get("branch_end") is None and matches_prefix(prefixes, resumable_hashes, ack["end"], ack["prefix"])
     ]
     if format == "claude-code-jsonl":
         claude_index = index if isinstance(index, ClaudeSplitIndex) else None
@@ -140,9 +150,10 @@ class Chunk:  # noqa: B903
     """A request and the exclusive local entry offset it acknowledges.
 
     ``anchor`` and ``fork`` are the request's ``append_after`` and ``fork`` fields.
+    A branched plan keeps its local ``branch_index`` for checking earlier refusals.
     """
 
-    __slots__ = ("body", "end", "start", "anchor", "fork", "branch_end", "branch_prefix")
+    __slots__ = ("body", "end", "start", "anchor", "fork", "branch_end", "branch_prefix", "branch_index")
 
     def __init__(self, body: bytes, start: int, end: int, anchor: dict[str, Any] | None, fork: bool) -> None:
         self.body = body
@@ -152,6 +163,7 @@ class Chunk:  # noqa: B903
         self.fork = fork
         self.branch_end: int | None = None
         self.branch_prefix: str | None = None
+        self.branch_index: int | None = None
 
 
 def next_chunk(
@@ -442,6 +454,108 @@ def _entries_encode(entries: list[dict[str, Any]]) -> bool:
     return True
 
 
+class ClaudeBranchTip(TypedDict):
+    """One fully uploaded branch in planner order, with the active branch last."""
+
+    count: int
+    digest: str
+    anchor: dict[str, str]
+
+
+class ClaudeBranchHashes:
+    """Fingerprint canonical branch records for upload and grading receipts.
+
+    Full reads can match the original streaming SHA-256 receipts. A resumed
+    read extends the chained digest at its tip using only the appended records.
+    Each representation is built only when a receipt actually needs it.
+    """
+
+    def __init__(self, entries: list[dict[str, Any]], seed: str = "") -> None:
+        self.entries = entries
+        self.seed = seed
+
+    @cached_property
+    def legacy(self) -> list[str]:
+        digest = hashlib.sha256()
+        hashes = []
+        for entry in self.entries:
+            digest.update(encode(entry))
+            digest.update(b"\n")
+            hashes.append(digest.hexdigest())
+        return hashes
+
+    def _digests(self) -> Iterator[str]:
+        previous = bytes.fromhex(self.seed.removeprefix("r1:"))
+        for entry in self.entries:
+            previous = next_prefix_digest(previous, encode(entry))
+            yield "r1:" + previous.hex()
+
+    @cached_property
+    def resumable(self) -> list[str]:
+        return list(self._digests())
+
+    def end_digest(self) -> str:
+        """Keep only the tip when a full read matched exclusively old-style receipts."""
+        if "resumable" in self.__dict__:
+            return self.resumable[-1]
+        return deque(self._digests(), maxlen=1)[0]
+
+    def matches(self, end: int, prefix: str | None) -> bool:
+        if prefix is None or not 0 < end <= len(self.entries):
+            return False
+        if prefix.startswith("r1:"):
+            return self.resumable[end - 1] == prefix
+        return not self.seed and self.legacy[end - 1] == prefix
+
+
+class _ClaudeBranch:
+    """One branch's records in this capture and their positions in the raw file."""
+
+    def __init__(self, entries: list[dict[str, Any]], positions: list[int], tip: ClaudeBranchTip | None):
+        self.positions = positions
+        self.entries = [entries[i] for i in positions]
+        self.tip = tip
+        self.offset = tip["count"] if tip else 0
+        self.hashes = ClaudeBranchHashes(self.entries, tip["digest"] if tip else "")
+        self._tool_scan = TailTrimScan(allow_trailing_assistant_text=True)
+        self._settled = bytearray([True])
+
+    @cached_property
+    def index(self) -> ClaudeSplitIndex:
+        return ClaudeSplitIndex.build(self.entries)
+
+    def tools_are_settled(self, end: int) -> bool:
+        """Whether all tool calls in the first ``end`` raw branch records have closed.
+
+        A single open call can invalidate many receipts on an abandoned branch.
+        Remember each prefix as we scan so checking older receipts is constant time.
+        """
+        for position in range(len(self._settled) - 1, end):
+            self._tool_scan.feed(self.entries[position])
+            self._settled.append(not self._tool_scan.open_calls)
+        return bool(self._settled[end])
+
+    def _can_append_after(self, end: int) -> bool:
+        """Check whether a matching receipt at this raw record count can anchor the next upload."""
+        return end == len(self.entries) or (
+            self.tools_are_settled(end) and (self.index.proves(end) or self.index.whole_split(end))
+        )
+
+    def acknowledged(self, ordered: list[dict[str, Any]]) -> tuple[int, dict[str, Any] | None]:
+        """Furthest safe cut in this capture and the endpoint to which its next chunk appends."""
+        for ack in ordered:
+            end = ack.get("branch_end")
+            if end is None:
+                end = ack["end"]
+                matches = self.tip is None and is_file_prefix(self.positions, end)
+            else:
+                end -= self.offset
+                matches = self.hashes.matches(end, ack.get("branch_prefix"))
+            if matches and self._can_append_after(end):
+                return end, ack["anchor"]
+        return 0, self.tip["anchor"] if self.tip else None
+
+
 class UploadPlan:
     """Schedule each raw Claude branch against durable, content-verified anchors.
 
@@ -449,17 +563,44 @@ class UploadPlan:
     Appending a rewind therefore keeps the old branch's acknowledgements and
     can reuse the shared prefix while uploading the new branch independently.
     Ordinary non-fork histories continue through the existing linear planner.
+
+    For a verified file suffix, pass the receipt immediately before its first
+    record. Linear plans can also take already-acknowledged parser seeds, such
+    as Codex session metadata. Receipt positions count only source records.
+    For a branched Claude suffix, pass the previous plan's
+    ``completed_branch_tips()``, including the active tip last. Verify that
+    UUID-bearing records extend that tip. Records without a UUID belong to
+    every branch.
     """
 
-    def __init__(self, template: dict[str, Any], entries: list[dict[str, Any]], prefixes: list[str]) -> None:
+    def __init__(
+        self,
+        template: dict[str, Any],
+        entries: list[dict[str, Any]],
+        prefixes: list[str],
+        *,
+        resumable_hashes: list[str] | None = None,
+        base_receipt: dict[str, Any] | None = None,
+        branch_tips: list[ClaudeBranchTip] | None = None,
+        parser_seeds: Sequence[dict[str, Any]] = (),
+    ) -> None:
         self.template = template
-        self.entries = entries
+        self.entries = [*parser_seeds, *entries] if parser_seeds else entries
         self.prefixes = prefixes
+        self.resumable_hashes = resumable_hashes
+        self._base_receipt = base_receipt
+        self.offset: int = base_receipt["end"] if base_receipt is not None else 0
+        self._parser_offset = self.offset - len(parser_seeds)
         claude = template["format"] == "claude-code-jsonl"
-        walk = _live_chain_walk(entries) if claude else None
-        self.positions = _branch_indices_from_walk(entries, walk) if claude else []
+        walk = _live_chain_walk(entries) if claude and not branch_tips else None
+        if branch_tips:
+            # The caller proved all UUID-bearing records descend from the active tip. The full
+            # reader visits its attachments too, and assigns records without a UUID to every branch.
+            shared = [i for i, entry in enumerate(entries) if not entry.get("uuid")]
+            self.positions = [shared] * (len(branch_tips) - 1) + [list(range(len(entries)))]
+        else:
+            self.positions = _branch_indices_from_walk(entries, walk) if claude else []
         self.is_branched = len(self.positions) > 1
-        self.hashes: list[list[str]] = []
         self.last_anchor: dict[str, Any] | None = None
         # Boundary indexes are built on first use: a linear Claude file reuses
         # the walk above, a branched one gets an index per branch list, and a
@@ -471,39 +612,60 @@ class UploadPlan:
         self._linear_walk = walk if claude and self._linear_index_due else None
         self._linear_index: ClaudeSplitIndex | CodexScanIndex | CopilotSplitIndex | None = None
         branches = self.positions if self.is_branched else []
-        self._branches = [[entries[index] for index in positions] for positions in branches]
-        self._branch_indexes: list[ClaudeSplitIndex | None] = [None] * len(branches)
-        # How many leading positions of each branch are 0, 1, 2, ...: a legacy file-prefix
-        # acknowledgement lies on the branch exactly when it ends within them.
-        self._identity_prefixes = [_identity_prefix(positions) for positions in branches]
-        if self.is_branched:
-            for positions in self.positions:
-                digest = hashlib.sha256()
-                hashes = []
-                for index in positions:
-                    digest.update(encode(entries[index]))
-                    digest.update(b"\n")
-                    hashes.append(digest.hexdigest())
-                self.hashes.append(hashes)
+        self._branches = [
+            _ClaudeBranch(entries, pos, branch_tips[i] if branch_tips else None) for i, pos in enumerate(branches)
+        ]
+        self._completed_anchors: list[dict[str, Any] | None] = []
+
+    @property
+    def end(self) -> int:
+        """Exclusive source record count at the end of this plan."""
+        return self._parser_offset + len(self.entries)
+
+    def prefix_at(self, end: int) -> str:
+        """Fingerprint for the absolute record count written into a receipt."""
+        hashes = self.resumable_hashes if self.resumable_hashes is not None else self.prefixes
+        return hashes[end - self.offset - 1]
+
+    def matches_prefix(self, end: int, fingerprint: str) -> bool:
+        """Check either receipt format against source records in this plan at an absolute record count."""
+        return matches_prefix(self.prefixes, self.resumable_hashes, end - self.offset, fingerprint)
+
+    def _matches_branch_receipt(self, ack: dict[str, Any]) -> bool:
+        end = ack.get("branch_end")
+        if end is None:
+            return self.matches_prefix(ack["end"], ack["prefix"])
+        return any(b.hashes.matches(end - b.offset, ack.get("branch_prefix")) for b in self._branches)
+
+    def _after_checkpoint(self, acknowledgements: list[dict[str, Any]]) -> list[dict[str, Any]]:
+        """Return the receipts for these records, or stop if another writer removed the base."""
+        if self._base_receipt is None:
+            return acknowledgements
+        try:
+            start = acknowledgements.index(self._base_receipt) + 1
+        except ValueError as error:
+            raise StaleUploadCheckpoint from error
+        return acknowledgements[start:]
 
     def valid_acknowledgements(self, acknowledgements: list[dict[str, Any]]) -> list[dict[str, Any]]:
-        """Retain unchanged branch prefixes and matching legacy file prefixes."""
-        if not self.is_branched:
-            return matching_acknowledgements(
-                self.entries, self.prefixes, acknowledgements, self.template["format"], self._index()
-            )
-        valid = []
-        for ack in acknowledgements:
-            branch_end = ack.get("branch_end")
-            if branch_end is not None:
-                if any(
-                    0 < branch_end <= len(hashes) and hashes[branch_end - 1] == ack.get("branch_prefix")
-                    for hashes in self.hashes
+        """Keep matching receipts. A suffix must preserve the entire log or raise StaleUploadCheckpoint."""
+        if self._base_receipt is not None:
+            for ack in self._after_checkpoint(acknowledgements):
+                if not self.matches_prefix(ack["end"], ack["prefix"]) or (
+                    self.is_branched and not self._matches_branch_receipt(ack)
                 ):
-                    valid.append(ack)
-            elif 0 < ack["end"] <= len(self.prefixes) and self.prefixes[ack["end"] - 1] == ack["prefix"]:
-                valid.append(ack)
-        return valid
+                    raise StaleUploadCheckpoint
+            return acknowledgements
+        if self.is_branched:
+            return [ack for ack in acknowledgements if self._matches_branch_receipt(ack)]
+        return matching_acknowledgements(
+            self.entries,
+            self.prefixes,
+            acknowledgements,
+            self.template["format"],
+            self._index(),
+            resumable_hashes=self.resumable_hashes,
+        )
 
     def waits_for_compaction(self, acknowledgements: list[dict[str, Any]], valid: list[dict[str, Any]]) -> bool:
         """Whether to keep every receipt and send nothing until the file grows past a compaction being written.
@@ -526,9 +688,7 @@ class UploadPlan:
             and self.template["format"] == "claude-code-jsonl"
             and not self.is_branched
             and all(
-                ack.get("branch_end") is None
-                and 0 < ack["end"] <= len(self.prefixes)
-                and self.prefixes[ack["end"] - 1] == ack["prefix"]
+                ack.get("branch_end") is None and self.matches_prefix(ack["end"], ack["prefix"])
                 for ack in acknowledgements
             )
             and (compaction := _unfinished_compaction(self.entries)) is not None
@@ -539,51 +699,64 @@ class UploadPlan:
     def next_chunk(self, acknowledgements: list[dict[str, Any]], fork: bool) -> Chunk | None:
         """Choose the next bounded request, or None after every branch is acknowledged."""
         if not self.is_branched:
-            start = acknowledgements[-1]["end"] if acknowledgements else 0
+            start = acknowledgements[-1]["end"] if acknowledgements else self.offset
             self.last_anchor = acknowledgements[-1]["anchor"] if acknowledgements else None
-            if start == len(self.entries):
+            if start == self.end:
                 return None
-            return next_chunk(self.template, self.entries, start, self.last_anchor, fork, self._index())
+            chunk = next_chunk(
+                self.template, self.entries, start - self._parser_offset, self.last_anchor, fork, self._index()
+            )
+            chunk.start += self._parser_offset
+            chunk.end += self._parser_offset
+            return chunk
         # Earlier receipts remain useful for rewinds, but validating each one
         # repeats whole-branch parsing before reaching the furthest safe prefix.
         ordered_acknowledgements = sorted(
-            acknowledgements,
+            self._after_checkpoint(acknowledgements),
             key=lambda ack: ack["end"] if ack.get("branch_end") is None else ack["branch_end"],
             reverse=True,
         )
-        for number, (positions, hashes) in enumerate(zip(self.positions, self.hashes, strict=True)):
-            branch = self._branches[number]
-            start = 0
-            anchor = None
-            for ack in ordered_acknowledgements:
-                branch_end = ack.get("branch_end")
-                if branch_end is None:
-                    branch_end = ack["end"]
-                    if type(branch_end) is int and branch_end >= 0:
-                        matches = branch_end <= self._identity_prefixes[number]
-                    else:
-                        matches = positions[:branch_end] == list(range(branch_end))
-                else:
-                    matches = branch_end <= len(hashes) and hashes[branch_end - 1] == ack.get("branch_prefix")
-                if (
-                    matches
-                    and start < branch_end <= len(branch)
-                    and (
-                        branch_end == len(branch)
-                        or _claude_acknowledgement_is_safe(branch, branch_end, self._branch_index(number))
-                    )
-                ):
-                    start, anchor = branch_end, ack["anchor"]
-                    break
+        self._completed_anchors = []
+        for index, branch in enumerate(self._branches):
+            start, anchor = branch.acknowledged(ordered_acknowledgements)
             self.last_anchor = anchor
-            if start == len(branch):
+            if start == len(branch.entries):
+                self._completed_anchors.append(anchor)
                 continue
-            chunk = next_chunk(self.template, branch, start, anchor, True, self._branch_index(number))
-            chunk.branch_end = chunk.end
-            chunk.branch_prefix = hashes[chunk.end - 1]
-            chunk.end = positions[chunk.end - 1] + 1
+            chunk = next_chunk(self.template, branch.entries, start, anchor, True, branch.index)
+            chunk.branch_index = index
+            chunk.branch_end = branch.offset + chunk.end
+            chunk.branch_prefix = (branch.hashes.resumable if branch.tip else branch.hashes.legacy)[chunk.end - 1]
+            chunk.end = self.offset + branch.positions[chunk.end - 1] + 1
+            chunk.start += branch.offset
             return chunk
         return None
+
+    def completed_branch_tips(self) -> list[ClaudeBranchTip]:
+        """Capture the tips once every branch has an acknowledged endpoint and no open tool calls."""
+        if len(self._completed_anchors) != len(self._branches):
+            return []
+        tips: list[ClaudeBranchTip] = []
+        for branch, anchor in zip(self._branches, self._completed_anchors, strict=True):
+            if anchor is None or not branch.tools_are_settled(len(branch.entries)):
+                return []
+            if not branch.entries:
+                assert branch.tip is not None
+                tips.append(branch.tip)
+            else:
+                tips.append(
+                    ClaudeBranchTip(
+                        count=branch.offset + len(branch.entries), digest=branch.hashes.end_digest(), anchor=anchor
+                    )
+                )
+        return tips
+
+    def resumed_branch_prefix(self, chunk: Chunk) -> str | None:
+        """Recover a suffix reader's branch fingerprint when a full read retries a refused chunk."""
+        if self._base_receipt is not None or chunk.branch_index is None:
+            return None
+        assert chunk.branch_end is not None
+        return self._branches[chunk.branch_index].hashes.resumable[chunk.branch_end - 1]
 
     def _index(self) -> ClaudeSplitIndex | CodexScanIndex | CopilotSplitIndex | None:
         """The unbranched snapshot's boundary index, built once; None for formats without one."""
@@ -597,20 +770,6 @@ class UploadPlan:
             self._linear_index_due = False
         self._linear_walk = None
         return self._linear_index
-
-    def _branch_index(self, number: int) -> ClaudeSplitIndex:
-        index = self._branch_indexes[number]
-        if index is None:
-            index = self._branch_indexes[number] = ClaudeSplitIndex.build(self._branches[number])
-        return index
-
-
-def _identity_prefix(positions: list[int]) -> int:
-    """The length of the longest prefix of ``positions`` that reads 0, 1, 2, ..."""
-    length = 0
-    while length < len(positions) and positions[length] == length:
-        length += 1
-    return length
 
 
 class UploadState:
@@ -661,10 +820,10 @@ class UploadState:
         if self.chunk is None:
             self.finished = True
             release_parse_caches()
-            if self.plan.entries:
+            if self.plan.end:
                 completion = {
-                    "end": len(self.plan.entries),
-                    "prefix": self.plan.prefixes[-1],
+                    "end": self.plan.end,
+                    "prefix": self.plan.prefix_at(self.plan.end),
                     "anchor": self.plan.last_anchor,
                     "branch_end": None,
                     "branch_prefix": None,
@@ -672,11 +831,21 @@ class UploadState:
                 if not self.acknowledgements or self.acknowledgements[-1] != completion:
                     self.acknowledgements.append(completion)
             self.forking = False
-        elif self.refusal_key(self.chunk) == self.blocked_body:
+        elif self.blocked_body is not None and (
+            self.refusal_key(self.chunk) == self.blocked_body
+            or (
+                self.plan.resumable_hashes is not None
+                and self.refusal_key(self.chunk, legacy=True) == self.blocked_body
+            )
+            or (
+                (branch_prefix := self.plan.resumed_branch_prefix(self.chunk)) is not None
+                and self.refusal_key(self.chunk, branch_prefix=branch_prefix) == self.blocked_body
+            )
+        ):
             return None
         return self.chunk
 
-    def refusal_key(self, chunk: Chunk) -> str:
+    def refusal_key(self, chunk: Chunk, *, legacy: bool = False, branch_prefix: str | None = None) -> str:
         """Identify the chunk by what the server's refusal depends on.
 
         The body itself would not do: its template carries the transcript's last
@@ -684,15 +853,19 @@ class UploadState:
         pass after the transcript grows. The range, the content hash of every
         entry up to its end, the anchor and the fork flag stay put until one of
         them changes the request in a way the server could judge differently.
+        A full Claude read also recognizes keys written before its resumable
+        fingerprints were available, using the original prefix when ``legacy`` is set.
         Keys stored in the older whole-body format never match, so the chunk
         they blocked is sent once more and then blocked under this key.
         """
         identity = {
             "start": chunk.start,
             "end": chunk.end,
-            "prefix": self.plan.prefixes[chunk.end - 1],
+            "prefix": self.plan.prefixes[chunk.end - self.plan.offset - 1]
+            if legacy
+            else self.plan.prefix_at(chunk.end),
             "branch_end": chunk.branch_end,
-            "branch_prefix": chunk.branch_prefix,
+            "branch_prefix": branch_prefix or chunk.branch_prefix,
             "anchor": chunk.anchor,
             "fork": chunk.fork,
         }
@@ -704,14 +877,14 @@ class UploadState:
         self.acknowledgements.append(
             {
                 "end": self.chunk.end,
-                "prefix": self.plan.prefixes[self.chunk.end - 1],
+                "prefix": self.plan.prefix_at(self.chunk.end),
                 "anchor": anchor,
                 "branch_end": self.chunk.branch_end,
                 "branch_prefix": self.chunk.branch_prefix,
             }
         )
         self.blocked_body = None
-        self.forking = self.forking and self.chunk.end < len(self.plan.entries)
+        self.forking = self.forking and self.chunk.end < self.plan.end
 
     def reject(
         self, missing_anchor: bool, content_refusal: bool, reason: str | None = None

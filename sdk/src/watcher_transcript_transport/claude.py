@@ -2178,6 +2178,15 @@ def current_branch_indices(entries: list[JsonEntry], *, include_sidechains: bool
     return _branch_indices(entries, live) if live.abandons_branch else list(range(len(entries)))
 
 
+def is_file_prefix(positions: list[int], end: int) -> bool:
+    """Whether a nonempty branch receipt covers the first ``end`` raw records.
+
+    Branch positions are distinct, increasing file indices. Skipping any
+    record puts every subsequent index ahead of its position in the branch.
+    """
+    return 0 < end <= len(positions) and positions[end - 1] == end - 1
+
+
 def _branch_indices(entries: list[JsonEntry], walk: _LiveBranch) -> list[int]:
     """Keep the branch's visited records and transparent parents in source order."""
     lookup = {entry["uuid"]: entry for entry in entries if isinstance(entry.get("uuid"), str)}

@@ -46,6 +46,7 @@ class ChatMessageTool:
         tool_call_id (None | str | Unset):
         function (None | str | Unset):
         error (None | ToolCallError | Unset):
+        execution_id (None | str | Unset):
     """
 
     content: (
@@ -68,6 +69,7 @@ class ChatMessageTool:
     tool_call_id: None | str | Unset = UNSET
     function: None | str | Unset = UNSET
     error: None | ToolCallError | Unset = UNSET
+    execution_id: None | str | Unset = UNSET
     additional_properties: dict[str, Any] = _attrs_field(init=False, factory=dict)
 
     def to_dict(self) -> dict[str, Any]:
@@ -150,6 +152,12 @@ class ChatMessageTool:
         else:
             error = self.error
 
+        execution_id: None | str | Unset
+        if isinstance(self.execution_id, Unset):
+            execution_id = UNSET
+        else:
+            execution_id = self.execution_id
+
         field_dict: dict[str, Any] = {}
         field_dict.update(self.additional_properties)
         field_dict.update(
@@ -171,6 +179,8 @@ class ChatMessageTool:
             field_dict["function"] = function
         if error is not UNSET:
             field_dict["error"] = error
+        if execution_id is not UNSET:
+            field_dict["execution_id"] = execution_id
 
         return field_dict
 
@@ -399,6 +409,15 @@ class ChatMessageTool:
 
         error = _parse_error(d.pop("error", UNSET))
 
+        def _parse_execution_id(data: object) -> None | str | Unset:
+            if data is None:
+                return data
+            if isinstance(data, Unset):
+                return data
+            return cast(None | str | Unset, data)
+
+        execution_id = _parse_execution_id(d.pop("execution_id", UNSET))
+
         chat_message_tool = cls(
             content=content,
             id=id,
@@ -408,6 +427,7 @@ class ChatMessageTool:
             tool_call_id=tool_call_id,
             function=function,
             error=error,
+            execution_id=execution_id,
         )
 
         chat_message_tool.additional_properties = d

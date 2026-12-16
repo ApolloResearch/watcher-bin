@@ -119,15 +119,34 @@ def shared_result(  # noqa: UP047 - the Remote Collector runs this module on Pyt
 class TranscriptSnapshot:  # noqa: B903
     """Valid JSONL entries and the cumulative fingerprint after each entry."""
 
-    __slots__ = ("entries", "prefix_hashes", "retained_entries")
+    __slots__ = ("entries", "prefix_hashes", "retained_entries", "resumable_hashes")
 
     entries: list[JsonEntry]
     prefix_hashes: list[str]
 
-    def __init__(self, entries: list[JsonEntry], prefix_hashes: list[str], retained_entries: int = 0) -> None:
+    def __init__(
+        self,
+        entries: list[JsonEntry],
+        prefix_hashes: list[str],
+        retained_entries: int = 0,
+        *,
+        resumable_hashes: list[str] | None = None,
+    ) -> None:
         self.entries = entries
         self.prefix_hashes = prefix_hashes
         self.retained_entries = retained_entries
+        self.resumable_hashes = resumable_hashes
+
+    def matches_prefix(self, end: int, fingerprint: str) -> bool:
+        """Match a receipt from either a complete read or a resumed file upload."""
+        return matches_prefix(self.prefix_hashes, self.resumable_hashes, end, fingerprint)
+
+
+def matches_prefix(prefixes: list[str], resumable: list[str] | None, end: int, fingerprint: str) -> bool:
+    """Whether either supported fingerprint identifies the source through the exclusive record count."""
+    return 0 < end <= len(prefixes) and (
+        prefixes[end - 1] == fingerprint or (resumable is not None and resumable[end - 1] == fingerprint)
+    )
 
 
 class PrefixHashes(Protocol):
@@ -173,7 +192,16 @@ class UploadDecision:  # noqa: B903
         self.should_clear_cursor = should_clear_cursor
 
 
-def _parse_jsonl(lines: Iterator[str], prefix_hashes: list[str] | None) -> list[JsonEntry]:
+def next_prefix_digest(previous: bytes, encoded: bytes) -> bytes:
+    """Extend an upload fingerprint by the raw bytes of one accepted, stripped JSONL record."""
+    digest = hashlib.sha256(previous)
+    digest.update(encoded)
+    return digest.digest()
+
+
+def _parse_jsonl(
+    lines: Iterator[str], prefix_hashes: list[str] | None, resumable_hashes: list[str] | None
+) -> list[JsonEntry]:
     """Parse valid JSONL lines, optionally fingerprinting accepted prefixes.
 
     Entries come back with very large tool outputs capped, as the server caps
@@ -186,6 +214,7 @@ def _parse_jsonl(lines: Iterator[str], prefix_hashes: list[str] | None) -> list[
 
     entries: list[JsonEntry] = []
     digest = None
+    previous = b""
     for line in lines:
         line = line.strip()
         if not line:
@@ -202,15 +231,18 @@ def _parse_jsonl(lines: Iterator[str], prefix_hashes: list[str] | None) -> list[
             digest.update(len(encoded).to_bytes(8, "big"))
             digest.update(encoded)
             prefix_hashes.append(digest.hexdigest())
+            if resumable_hashes is not None:
+                previous = next_prefix_digest(previous, encoded)
+                resumable_hashes.append("r1:" + previous.hex())
     return entries
 
 
 def parse_jsonl_entries(lines: Iterator[str]) -> list[JsonEntry]:
     """Parse valid JSONL entries without computing upload fingerprints."""
-    return _parse_jsonl(lines, None)
+    return _parse_jsonl(lines, None, None)
 
 
-def parse_jsonl_snapshot(lines: Iterator[str]) -> TranscriptSnapshot:
+def parse_jsonl_snapshot(lines: Iterator[str], *, resumable: bool = False) -> TranscriptSnapshot:
     """Parse valid JSONL lines and fingerprint the accepted raw prefixes.
 
     Blank and malformed lines are ignored exactly as Watcher Live historically
@@ -219,8 +251,9 @@ def parse_jsonl_snapshot(lines: Iterator[str]) -> TranscriptSnapshot:
     cursor to detect same-length rewrites and changed prefixes.
     """
     prefix_hashes: list[str] = []
-    entries = _parse_jsonl(lines, prefix_hashes)
-    return TranscriptSnapshot(entries, prefix_hashes)
+    resumable_hashes = [] if resumable else None
+    entries = _parse_jsonl(lines, prefix_hashes, resumable_hashes)
+    return TranscriptSnapshot(entries, prefix_hashes, resumable_hashes=resumable_hashes)
 
 
 def choose_upload(  # noqa: UP047 - the Remote Collector runs this module on Python 3.10

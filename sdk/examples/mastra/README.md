@@ -22,7 +22,7 @@ that permission. It does not control tools hosted by the provider or other agent
 ## Prerequisites and permissions
 
 Use Node 22.13 or newer, Python 3.12 and `uv`. The Node packages are
-`@mastra/core` 1.66.0, AI SDK 6.0.182 and Zod 4.6.5. The Python component
+`@mastra/core` 1.66.0, AI SDK 6.0.182 and Zod 4.6.6. The Python component
 uses the adjacent Watcher SDK source directory.
 
 Live demos also require a provider model and credential, plus a Watcher key with

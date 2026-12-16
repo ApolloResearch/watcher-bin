@@ -26,6 +26,9 @@
     "simple-git": "^4.0.1",
     "dify-ai-provider": {
       "undici@^5.29.0": "^6.28.1"
-    }
+    },
+    "cross-spawn": "^7.1.1",
+    "@opentelemetry/core": "^2.8.0",
+    "@ai-sdk/provider-utils@5.0.0": "^5.0.1"
   }
 }

@@ -30,3 +30,9 @@ junit_family = "legacy"
 
 [tool.uv]
 exclude-newer = "7 days"
+# google-adk caps OpenTelemetry below the patched release, so a security fix needs an override here.
+override-dependencies = [
+    "opentelemetry-api==1.45.3",
+    "opentelemetry-sdk==1.45.3",
+    "opentelemetry-semantic-conventions==0.66b3",
+]

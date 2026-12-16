@@ -7467,6 +7467,17 @@
                 "type": "null"
               }
             ]
+          },
+          "execution_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Execution Id"
           }
         },
         "type": "object",

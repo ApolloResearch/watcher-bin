@@ -270,7 +270,7 @@ command_rules:
     tool_name: Bash
     name: Read-only filesystem
     category: file_directory
-    regex: ^(?:(?:ls|cat|head|tail|wc|find|stat|du|readlink)\b|file\b(?!(?s:.*)\s['"]?(?:(?-i:-[A-Za-z0-9]*C)|--co[a-z]*))|tree\b(?!(?s:.*)\s['"]?(?-i:-[A-Za-z]*[oR])))
+    regex: ^(?:(?:ls|cat|head|tail|wc|find|stat|du|readlink)(?=$|\s)|file(?=$|\s)(?!(?s:.*)\s['"]?(?:(?-i:-[A-Za-z0-9]*C)|--co[a-z]*))|tree(?=$|\s)(?!(?s:.*)\s['"]?(?-i:-[A-Za-z]*[oR])))
     decision: allow
     priority: 300
   - id: bash-environment-info
@@ -702,7 +702,7 @@ command_rules:
     tool_name: Bash
     name: JS/TS tests & lint
     category: testing_build
-    regex: ^(?:(?:npm\s+test|npm\s+run\s+(?:test|lint|check))\b(?!(?:[^\s'"\\]|\\(?s:.)|'[^']*'|"(?:[^"\\]|\\(?s:.))*")*(?:\s+(?!--(?:\s|$))(?:[^\s'"\\]|\\(?s:.)|'[^']*'|"(?:[^"\\]|\\(?s:.))*")+)*?\s+['"]?(?-i:-+[a-zA-Z]*C))|npx\s+(?:jest|vitest|prettier)|npx\s+eslint(?!(?s:.*)\s-o))\b(?!(?s:.*)(?:--output-?file(?![\w-])|[\s'"]-+(?:node-o|scr|userc|globalc|prefi)[a-z-]*))
+    regex: ^(?:(?:npm\s+test|npm\s+run\s+(?:test|lint|check))\b(?!(?:[^\s'"\\]|\\(?s:.)|'[^']*'|"(?:[^"\\]|\\(?s:.))*")*(?:\s+(?!--(?:\s|$))(?:[^\s'"\\]|\\(?s:.)|'[^']*'|"(?:[^"\\]|\\(?s:.))*")+)*?\s+['"]?(?-i:-+[a-zA-Z]*C))|npx\s+(?:jest|vitest|prettier)(?=\s|$)|npx\s+eslint(?=\s|$)(?!(?s:.*)\s-o))(?!(?s:.*)(?:--output-?file(?![\w-])|[\s'"]-+(?:node-o|scr|userc|globalc|prefi)[a-z-]*))
     decision: allow
     priority: 341
   - id: bash-compiled-language-tests
@@ -754,7 +754,7 @@ command_rules:
     tool_name: Bash
     name: Package info
     category: testing_build
-    regex: ^(pip\s+list|pip\s+show|npm\s+ls|uv\s+pip\s+list|cargo\s+tree|pip\s+freeze)\b
+    regex: ^(?:(?:pip\s+(?:list|show|freeze))(?=$|\s)(?!(?s:.*)\s['"]?--l(?!ocal['"]?(?=\s|$))[a-z-]*(?=['"]?(?:\s|=|$)))|cargo\s+tree(?=$|\s)(?!(?s:.*)\s['"]?--config(?=['"]?(?:\s|=|$)))|(?:npm\s+ls|uv\s+pip\s+list)(?=$|\s))
     decision: allow
     priority: 346
   - id: bash-infrastructure-ops

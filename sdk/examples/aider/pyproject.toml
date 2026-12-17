@@ -46,7 +46,7 @@ override-dependencies = [
     "idna==3.20",
     "importlib-metadata==7.2.1",
     "jsonschema==4.26.0",
-    "litellm==1.83.14",
+    "litellm==1.95.1",
     "multidict==6.9.1",
     "openai==2.20.0",
     "pillow==13.0.0",

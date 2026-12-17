@@ -508,10 +508,15 @@ def shell_command_needs_review(command: str) -> bool:
 
     This is a conservative syntax check, not a shell interpreter. Literal quoted
     arguments are supported; expansions, grouped commands and escaped word
-    spellings need grading. Deny and human rules still apply.
+    spellings need grading. So does an unquoted filename pattern that could
+    expand to an option (no literal prefix, or one starting with ``-``) in any
+    segment other than ``ls``. Deny and human rules still apply.
     """
     quote: str | None = None
     word_prefix = ""
+    has_unquoted_glob = False
+    glob_by_segment: list[bool] = []
+    segment_start = 0
     index = 0
     while index < len(command):
         char = command[index]
@@ -551,15 +556,34 @@ def shell_command_needs_review(command: str) -> bool:
             ):
                 return True
             quote = char
+        elif char in "*?[":
+            # A glob with no literal prefix, or one that starts with `-`, can expand to a word that is an
+            # option. One after `--opt=` cannot: every expansion still starts with `--opt=`.
+            if not word_prefix or (
+                word_prefix.startswith("-") and re.match(r"--?[a-zA-Z][a-zA-Z0-9-]*=", word_prefix) is None
+            ):
+                has_unquoted_glob = True
+            word_prefix += char
         elif char in "(){}<#" or (char.isspace() and char not in " \t\n") or ord(char) < 9:
             return True
         elif char in " \t\n;|&>":
+            if char in "\n;|&":
+                operator = _control_operator_at(command, index - 1)
+                if operator is not None:
+                    if command[segment_start : index - 1].strip():
+                        glob_by_segment.append(has_unquoted_glob)
+                    has_unquoted_glob = False
+                    index += len(operator) - 1
+                    segment_start = index
             word_prefix = ""
         else:
             word_prefix += char
     if quote is not None:
         return True
-    for segment in split_compound_command(command):
+    if command[segment_start:].strip():
+        glob_by_segment.append(has_unquoted_glob)
+    segments = split_compound_command(command)
+    for segment, has_unquoted_glob in zip(segments, glob_by_segment, strict=True):
         try:
             words = shlex.split(segment)
         except ValueError:
@@ -567,6 +591,9 @@ def shell_command_needs_review(command: str) -> bool:
         if words and (
             words[0] in _SHELL_CONTROL_WORDS or ">" in words[0] or re.match(r"[a-zA-Z_][a-zA-Z_0-9]*=", words[0])
         ):
+            return True
+        # Expanded filenames can become options; ls has no program or file-output option.
+        if has_unquoted_glob and (not words or words[0] != "ls"):
             return True
     return any(any(char in destination for char in "*?[]~=") for destination in extract_redirect_destinations(command))
 

@@ -1,6 +1,6 @@
 # Build from the SDK directory: docker build -f examples/litellm/Dockerfile .
 ARG PYTHON_IMAGE=python:3.12-slim
-FROM ghcr.io/astral-sh/uv:0.13.13@sha256:b22461f453ec935bce4a4c3f81f6a0b108868936a28d19ba268187a561bb27af AS uv
+FROM ghcr.io/astral-sh/uv:0.13.17@sha256:8378047194bd6f361220fb1a9af9cebb3f348ae967f2c7d5997d47fc3dd64fe9 AS uv
 FROM ${PYTHON_IMAGE}
 COPY --from=uv /uv /usr/local/bin/uv
 WORKDIR /app

@@ -1315,6 +1315,8 @@ def load_yaml_path_strict(path: Path) -> dict[str, Any]:
         data = load_settings_yaml(_read_settings_file(path))
     except YAMLError as e:
         raise ValueError(f"{path} could not be parsed: {yaml_error_summary(e)}") from e
+    except RecursionError as e:
+        raise ValueError(f"{path} could not be parsed: it is nested too deeply") from e
     except (OSError, UnicodeDecodeError) as e:
         raise ValueError(f"{path} could not be read: {e}") from e
     if data is None:

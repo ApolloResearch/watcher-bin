@@ -66,6 +66,16 @@ from .agent_inventory_installation_removal_response_result import (
 )
 from .agent_inventory_missed_calls import AgentInventoryMissedCalls
 from .agent_inventory_missed_calls_by_reason import AgentInventoryMissedCallsByReason
+from .agent_inventory_model import AgentInventoryModel
+from .agent_inventory_model_delivery_type_0 import AgentInventoryModelDeliveryType0
+from .agent_inventory_model_list_response import AgentInventoryModelListResponse
+from .agent_inventory_model_user import AgentInventoryModelUser
+from .agent_inventory_model_user_delivery_type_0 import (
+    AgentInventoryModelUserDeliveryType0,
+)
+from .agent_inventory_model_user_list_response import (
+    AgentInventoryModelUserListResponse,
+)
 from .agent_inventory_presence import AgentInventoryPresence
 from .agent_inventory_presence_last_event_type_0 import (
     AgentInventoryPresenceLastEventType0,
@@ -606,6 +616,12 @@ __all__ = (
     "AgentInventoryInstallationRemovalResponseResult",
     "AgentInventoryMissedCalls",
     "AgentInventoryMissedCallsByReason",
+    "AgentInventoryModel",
+    "AgentInventoryModelDeliveryType0",
+    "AgentInventoryModelListResponse",
+    "AgentInventoryModelUser",
+    "AgentInventoryModelUserDeliveryType0",
+    "AgentInventoryModelUserListResponse",
     "AgentInventoryPresence",
     "AgentInventoryPresenceLastEventType0",
     "AgentInventoryPresenceState",

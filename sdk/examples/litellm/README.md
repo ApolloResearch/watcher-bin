@@ -400,8 +400,9 @@ the list:
   `model_info.supports_adaptive_thinking: true`; otherwise LiteLLM drops the
   thinking settings Copilot sends.
 
-1. Install this example with your chosen LiteLLM version. The dependency floor is LiteLLM 1.108.3; that is the tested version.
-   Later releases need validation in your deployment. The example installs
+1. Install this example with your chosen LiteLLM version. The dependency floor is LiteLLM 1.108.33, the first 1.108
+   release with the fixes for LiteLLM's 16 and 18 December 2026 security advisories. The Copilot CLI testing above
+   used 1.108.3, and other releases need validation in your deployment. The example installs
    LiteLLM's `extra_proxy` dependencies, including the Prisma migration CLI.
    If you supply LiteLLM separately, include that extra. Copy the reference configuration:
 

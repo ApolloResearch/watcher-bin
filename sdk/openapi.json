@@ -3617,6 +3617,97 @@
           }
         }
       }
+    },
+    "/v1/agent-inventory/models": {
+      "get": {
+        "tags": [
+          "agent-inventory"
+        ],
+        "summary": "List Agent Inventory Models Endpoint",
+        "description": "List the models your organization's sessions named in the last 90 days, most widely used first.\n\nCounts only; no names or email addresses. A model is listed when an assistant message in a session recorded\nit, whichever way the session reached Watcher. Model names show what the agent or the API response reported,\nnot which endpoint served the request, so they cannot reveal every provider: a model reached through a\nthird-party router can carry the same name as one served by its own vendor.",
+        "operationId": "list_agent_inventory_models_endpoint_v1_agent_inventory_models_get",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AgentInventoryModelListResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/agent-inventory/models/users": {
+      "get": {
+        "tags": [
+          "agent-inventory"
+        ],
+        "summary": "List Agent Inventory Model Users Endpoint",
+        "description": "List the people whose sessions named one model in the last 90 days, most recently seen first.\n\nSessions that belong to no Watcher user are counted, not listed. Other people's email addresses are hidden\nunless you may read user emails. A model is named by its `model_id` rather than its name, which can carry your\nown deployment or routing labels and would otherwise be written to request logs. An unknown `model_id` lists\nnobody.",
+        "operationId": "list_agent_inventory_model_users_endpoint_v1_agent_inventory_models_users_get",
+        "parameters": [
+          {
+            "name": "model_id",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "pattern": "^[0-9a-f]{32}$",
+              "description": "The model's `model_id` from `GET /v1/agent-inventory/models`.",
+              "title": "Model Id"
+            },
+            "description": "The model's `model_id` from `GET /v1/agent-inventory/models`."
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "maximum": 200,
+              "minimum": 1,
+              "default": 50,
+              "title": "Limit"
+            }
+          },
+          {
+            "name": "offset",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "minimum": 0,
+              "default": 0,
+              "title": "Offset"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AgentInventoryModelUserListResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
     }
   },
   "components": {
@@ -5222,6 +5313,247 @@
         ],
         "title": "AgentInventoryMissedCalls",
         "description": "Tool calls the machine's Watcher client observed but did not grade in the last 7 days, by reason.\n\nCounted from the metadata-only tool-call records the client sent naming this installation: counts only, never\ntool names, IDs or content. A call graded after all (its record was replaced by an evaluation) is not counted."
+      },
+      "AgentInventoryModel": {
+        "properties": {
+          "model": {
+            "type": "string",
+            "title": "Model",
+            "description": "The model name as the session transcripts recorded it, with the prefix Watcher adds for the delivery path (for example `anthropic/claude-sonnet-4-5`, `openai/gpt-5`, `bedrock/<model ID>` or a provider's own `vendor/model` name), cut to 256 characters. Names come from the agent or the API response, not from the endpoint that served the request, so they cannot show every provider: a model reached through a third-party router can carry the same name as one served by its own vendor."
+          },
+          "model_id": {
+            "type": "string",
+            "title": "Model Id",
+            "description": "Names this model in `GET /v1/agent-inventory/models/users`, so the name never travels in a URL."
+          },
+          "people": {
+            "type": "integer",
+            "title": "People",
+            "description": "Watcher users with at least one session that named the model."
+          },
+          "sessions": {
+            "type": "integer",
+            "title": "Sessions",
+            "description": "Sessions that named the model, including sessions that belong to no user."
+          },
+          "unattributed_sessions": {
+            "type": "integer",
+            "title": "Unattributed Sessions",
+            "description": "Of `sessions`, those that belong to no Watcher user, such as gateway traffic that named nobody."
+          },
+          "last_seen_at": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Last Seen At",
+            "description": "The newest message that named the model."
+          },
+          "agents": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Agents",
+            "description": "The agent platforms of those sessions, sorted."
+          },
+          "delivery": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "client",
+                  "gateway",
+                  "both"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Delivery",
+            "description": "How those sessions reached Watcher: `client` (the Watcher client on the person's machine), `gateway` (a gateway hook, the SDK or another API caller), `both`, or null when the sessions recorded no path."
+          }
+        },
+        "type": "object",
+        "required": [
+          "model",
+          "model_id",
+          "people",
+          "sessions",
+          "unattributed_sessions",
+          "last_seen_at",
+          "agents",
+          "delivery"
+        ],
+        "title": "AgentInventoryModel",
+        "description": "One model named by the organization's sessions in the last 90 days.\n\nA session names a model when one of its assistant messages records it; messages with no model name add\nnothing."
+      },
+      "AgentInventoryModelListResponse": {
+        "properties": {
+          "since": {
+            "type": "string",
+            "format": "date",
+            "title": "Since",
+            "description": "The first UTC date counted."
+          },
+          "models": {
+            "items": {
+              "$ref": "#/components/schemas/AgentInventoryModel"
+            },
+            "type": "array",
+            "title": "Models"
+          }
+        },
+        "type": "object",
+        "required": [
+          "since",
+          "models"
+        ],
+        "title": "AgentInventoryModelListResponse",
+        "description": "Every model the organization's sessions named in the last 90 days, most widely used first."
+      },
+      "AgentInventoryModelUser": {
+        "properties": {
+          "user_id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "User Id"
+          },
+          "user_name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "User Name"
+          },
+          "user_email": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "User Email",
+            "description": "Hidden unless you may read other people's email addresses."
+          },
+          "sessions": {
+            "type": "integer",
+            "title": "Sessions",
+            "description": "Their sessions that named the model."
+          },
+          "last_seen_at": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Last Seen At",
+            "description": "Their newest message that named the model."
+          },
+          "agents": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Agents",
+            "description": "The agent platforms of those sessions, sorted."
+          },
+          "delivery": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "client",
+                  "gateway",
+                  "both"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Delivery",
+            "description": "How those sessions reached Watcher: `client` (the Watcher client on the person's machine), `gateway` (a gateway hook, the SDK or another API caller), `both`, or null when the sessions recorded no path."
+          }
+        },
+        "type": "object",
+        "required": [
+          "user_id",
+          "user_name",
+          "user_email",
+          "sessions",
+          "last_seen_at",
+          "agents",
+          "delivery"
+        ],
+        "title": "AgentInventoryModelUser",
+        "description": "One person whose sessions named a model in the last 90 days."
+      },
+      "AgentInventoryModelUserListResponse": {
+        "properties": {
+          "model": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Model",
+            "description": "The model `model_id` names; null when no session in the last 90 days named it."
+          },
+          "model_id": {
+            "type": "string",
+            "title": "Model Id",
+            "description": "The model's identifier, as requested."
+          },
+          "since": {
+            "type": "string",
+            "format": "date",
+            "title": "Since",
+            "description": "The first UTC date counted."
+          },
+          "users": {
+            "items": {
+              "$ref": "#/components/schemas/AgentInventoryModelUser"
+            },
+            "type": "array",
+            "title": "Users"
+          },
+          "unattributed_sessions": {
+            "type": "integer",
+            "title": "Unattributed Sessions",
+            "description": "Sessions that named the model but belong to no Watcher user; they are not in `users`."
+          },
+          "total": {
+            "type": "integer",
+            "title": "Total"
+          },
+          "limit": {
+            "type": "integer",
+            "title": "Limit"
+          },
+          "offset": {
+            "type": "integer",
+            "title": "Offset"
+          }
+        },
+        "type": "object",
+        "required": [
+          "model",
+          "model_id",
+          "since",
+          "users",
+          "unattributed_sessions",
+          "total",
+          "limit",
+          "offset"
+        ],
+        "title": "AgentInventoryModelUserListResponse",
+        "description": "A page of the people whose sessions named one model in the last 90 days, most recently seen first."
       },
       "AgentInventoryPresence": {
         "properties": {

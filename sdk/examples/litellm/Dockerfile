@@ -21,6 +21,8 @@ RUN python -c 'from importlib.util import find_spec; from pathlib import Path; i
     && chmod -R a+rX /opt/prisma \
     && groupadd --gid 1000 watcher \
     && useradd --uid 1000 --gid 1000 --no-create-home --home-dir /tmp watcher
-ENV DISABLE_SCHEMA_UPDATE=true PYTHONDONTWRITEBYTECODE=1 GITHUB_COPILOT_TOKEN_DIR=/tmp/github-copilot HOME=/tmp
+ENV DISABLE_SCHEMA_UPDATE=true PYTHONDONTWRITEBYTECODE=1 HOME=/tmp
+# check=skip=SecretsUsedInArgOrEnv
+ENV GITHUB_COPILOT_TOKEN_DIR=/tmp/github-copilot
 USER 1000:1000
 CMD ["uvicorn", "watcher_litellm.copilot:app", "--host", "0.0.0.0", "--port", "4000", "--workers", "1"]

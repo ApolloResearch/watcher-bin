@@ -82,7 +82,7 @@ def response(search: bool, *, alternative: bool = False) -> dict[str, Any]:
                 },
                 {
                     "type": "tool_search_output",
-                    "id": "search_output_1",
+                    "id": "tso_search_1",
                     "execution": "server",
                     "call_id": None,
                     "tools": [

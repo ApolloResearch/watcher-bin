@@ -10,7 +10,7 @@ readme = "README.md"
 requires-python = ">=3.12"
 dependencies = [
     "watcher-sdk>=0.1,<1",
-    "litellm[proxy,extra_proxy]>=1.108.3,<2",
+    "litellm[proxy,extra_proxy]>=1.108.33,<2",
     "asyncpg>=0.30,<1",
     "zstandard>=0.23,<1",
     "structlog>=25.5,<27",
@@ -49,3 +49,11 @@ watcher-litellm-copilot-migrate = "watcher_litellm.copilot_migrate:main"
 
 [tool.uv]
 exclude-newer = "7 days"
+
+# TODO: remove after 2026-12-25, when the 7-day window allows them. LiteLLM 1.108.33 (published 2026-12-18T02:44Z) is the
+# first 1.108 release with the fixes in LiteLLM's 16 and 18 Dec 2026 security advisories, and its proxy extra pins the
+# other two exactly. The cutoff is just after its release, so nothing newer gets in.
+[tool.uv.exclude-newer-package]
+litellm = "2026-12-18T03:00:00Z"
+litellm-enterprise = "2026-12-18T03:00:00Z"
+litellm-proxy-extras = "2026-12-18T03:00:00Z"
